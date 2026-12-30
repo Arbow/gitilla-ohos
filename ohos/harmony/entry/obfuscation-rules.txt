@@ -1,0 +1,6 @@
+# ArkWeb proxy method names and JSON record properties form a public interface.
+# Keep properties stable. Only obfuscate identifiers internal to ArkTS.
+-enable-toplevel-obfuscation
+-keep-global-name
+    EntryAbility
+    Index

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+"$CLT/sdk/default/openharmony/toolchains/lib/hap-sign-tool" verify-app \
+  -inFile "$OUT/entry-default-signed.hap" -outCertChain "$TMPDIR/check.cer" \
+  -outProfile "$TMPDIR/check.p7b" >.work/verify.log 2>&1
+grep 'verify-app success' .work/verify.log
+python3 - <<'PY'
+import zipfile,json,os,hashlib
+from pathlib import Path
+hap=Path(os.environ['OUT'])/'entry-default-signed.hap'
+with zipfile.ZipFile(hap) as z:
+ m=json.loads(z.read('module.json'))
+ assert m['app']['bundleName']==os.environ['BUNDLE']
+ assert {p['name'] for p in m['module']['requestPermissions']}=={'ohos.permission.FILE_ACCESS_PERSIST'}
+ files={p['path'] for p in m['module']['executableBinaryPaths']}
+ assert files=={'libs/arm64-v8a/lib'+s+'.so' for s in ['git','graph']}
+ assert all(z.read(name)[:4]==b'\x7fELF' for name in files)
+ for f in Path(os.environ['APP']).iterdir():
+  assert z.read('resources/rawfile/'+f.name)==f.read_bytes(),f.name
+ icon='resources/base/media/gitilla_harmony.png'
+ assert z.read(icon)==Path('harmony/AppScope/'+icon).read_bytes()
+ assert b'gitilla_harmony.png' in z.read('resources.index')
+ assert 'Gitilla 鸿蒙版'.encode() in z.read('resources.index')
+ for test in [b'GraphQA',b'qaweb.js',b'000-Gitilla-QA-',b'Gitilla \xc2\xb7 Port']:
+  assert all(test not in z.read(name) for name in z.namelist() if name.endswith(('.abc','.js','.html','.index')))
+ print('Verified manifest, executable files, brand and web assets',m['app']['versionCode'])
+print(hashlib.sha256(hap.read_bytes()).hexdigest(),hap.name)
+PY

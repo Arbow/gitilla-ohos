@@ -1,0 +1,5 @@
+{
+  "extends":"../../tsconfig.json",
+  "compilerOptions":{"tsBuildInfoFile":"../.work/ohos.tsbuildinfo","types":["vite/client"]},
+  "include":["*.ts","*.tsx"]
+}

@@ -82,7 +82,7 @@ pub(crate) fn bounded_diff_with_limit(
     args: &[&str],
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
-    let mut command = Command::new("git");
+    let mut command = Command::new(crate::repository::git_program());
     crate::repository::hide_console_window(&mut command);
     command
         .arg("-C")

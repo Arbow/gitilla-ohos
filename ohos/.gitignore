@@ -1,0 +1,11 @@
+.work/
+**/build/
+**/.hvigor/
+**/.cxx/
+**/.preview/
+**/oh_modules/
+**/libs/
+**/rawfile/
+**/target/
+**/local.properties
+**/oh-package-lock.json5

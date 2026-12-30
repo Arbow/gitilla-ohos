@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "thinapp",
+  "version": "1.0.0",
+  "description": "Gitilla HarmonyOS port",
+  "dependencies": {},
+  "devDependencies": {},
+  "license": "Apache-2.0"
+}

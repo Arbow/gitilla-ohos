@@ -82,7 +82,7 @@ impl IndexTransaction {
         self.run(root, &args, &input)
     }
     pub(crate) fn run(&self, root: &Path, args: &[&str], input: &[u8]) -> Result<Output, String> {
-        let mut command = Command::new("git");
+        let mut command = Command::new(crate::repository::git_program());
         crate::repository::hide_console_window(&mut command);
         command
             .arg("-C")

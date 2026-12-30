@@ -107,7 +107,7 @@ fn commit(
     } else {
         format!("{summary}\n\n{description}\n")
     };
-    let mut command = Command::new("git");
+    let mut command = Command::new(crate::repository::git_program());
     crate::repository::hide_console_window(&mut command);
     if amend_head.is_some() {
         command

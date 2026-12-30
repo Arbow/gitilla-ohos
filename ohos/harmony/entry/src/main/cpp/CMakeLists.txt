@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.5.0)
+project(graph_host)
+if(DEFINED PACKAGE_FIND_FILE)
+    include(${PACKAGE_FIND_FILE})
+endif()
+add_library(entry SHARED bridge.cpp)
+target_link_libraries(entry PUBLIC libace_napi.z.so)
+target_compile_features(entry PRIVATE cxx_std_17)

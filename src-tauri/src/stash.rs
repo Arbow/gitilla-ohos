@@ -39,6 +39,20 @@ pub fn read_stashes(path: &Path) -> Result<Vec<Stash>, String> {
         Path::new(&repository.path),
         &["stash", "list", "--format=%H%x00%gd%x00%gs%x00"],
     )?)?;
+    parse_stashes(output)
+}
+
+// The graph has already located refs/stash. Read its reflog directly:
+// "git stash list" starts a second Git by name, which is unavailable in a HAP.
+pub(crate) fn read_stash_log(path: &Path) -> Result<Vec<Stash>, String> {
+    let output = required(git(
+        path,
+        &["log", "-g", "--no-show-signature", "--format=%H%x00%gd%x00%gs%x00", "refs/stash", "--"],
+    )?)?;
+    parse_stashes(output)
+}
+
+fn parse_stashes(output: Output) -> Result<Vec<Stash>, String> {
     let mut records = output.stdout.split(|b| *b == 0);
     let mut stashes = Vec::new();
     while let Some(id) = records.next() {

@@ -53,8 +53,14 @@ pub(crate) fn hide_console_window(command: &mut Command) -> &mut Command {
     command
 }
 
+// A HarmonyOS HAP must launch the executable at its signed location.
+// Desktop builds and native test runs continue to use Git in PATH.
+pub(crate) fn git_program() -> &'static str {
+    option_env!("GITILLA_BUNDLED_GIT").unwrap_or("git")
+}
+
 pub(crate) fn git_command(path: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = Command::new(crate::repository::git_program());
     hide_console_window(&mut command);
     command.arg("-C").arg(path).env("GIT_OPTIONAL_LOCKS", "0");
     // The selected repository takes precedence over the parent process's Git variables.

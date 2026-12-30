@@ -166,6 +166,19 @@ pub fn read_history_revealing(
     hidden_branches: &[String],
     reveal: Option<&str>,
 ) -> Result<History, String> {
+    read_graph_page(path, limit, show_tags, show_stashes, hidden_branches, reveal, true)
+}
+
+/// The HarmonyOS workspace loads the working tree independently of the graph.
+pub fn read_graph_page(
+    path: &Path,
+    limit: usize,
+    show_tags: bool,
+    show_stashes: bool,
+    hidden_branches: &[String],
+    reveal: Option<&str>,
+    include_worktree: bool,
+) -> Result<History, String> {
     let repository = inspect_repository(path)?;
     let path = Path::new(&repository.path);
     let limit = limit.clamp(1, MAX_COMMITS);
@@ -179,13 +192,19 @@ pub fn read_history_revealing(
             "refs/heads",
             "refs/remotes",
             "refs/tags",
+            "refs/stash",
         ],
     )?;
     let raw_refs = String::from_utf8_lossy(&raw_refs);
+    let mut has_stash = false;
     for line in raw_refs.lines() {
         let fields: Vec<_> = line.split('\0').collect();
         if fields.len() != 6 {
             return Err(app_error!("history.error.invalidRefsResponse"));
+        }
+        if fields[0] == "refs/stash" {
+            has_stash = true;
+            continue;
         }
         let (kind, name) = if let Some(name) = fields[0].strip_prefix("refs/heads/") {
             ("local", name)
@@ -241,8 +260,8 @@ pub fn read_history_revealing(
             upstream: None,
         });
     }
-    let stashes = if show_stashes {
-        crate::stash::read_stashes(path)?
+    let stashes = if show_stashes && has_stash {
+        crate::stash::read_stash_log(path)?
             .into_iter()
             .filter(|stash| {
                 // A stash belongs to the branch it was made on; hiding that branch hides its stashes too.
@@ -354,7 +373,7 @@ pub fn read_history_revealing(
     let has_more = commits.len() > limit;
     commits.truncate(limit);
     let commits = commits.into_iter().map(|(commit, _)| commit).collect();
-    let wip = if repository.bare {
+    let wip = if !include_worktree || repository.bare {
         None
     } else {
         let changes = read_worktree(path, false)?;

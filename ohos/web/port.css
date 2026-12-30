@@ -1,0 +1,418 @@
+.port {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  font-size: 13px;
+}
+.port .repos,
+.port .details {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+.port .repos {
+  width: clamp(204px, 16vw, 264px);
+  border-right: 1px solid var(--border);
+  gap: 0;
+  padding: 0 10px 12px;
+}
+.port .brand,
+.repo-bar,
+.panel-title,
+.composer > div,
+.file-row,
+.branch,
+.port-warn,
+.port-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand,
+.repo-bar {
+  min-height: 54px;
+}
+.brand {
+  font-weight: 650;
+  font-size: 17px;
+  letter-spacing: -0.4px;
+}
+.brand img {
+  width: 30px;
+}
+.port small,
+.port h4,
+.description p,
+.panel-title span,
+.branch,
+.welcome p {
+  color: var(--muted);
+}
+.port small {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+.port h4 {
+  font-size: 12px;
+  margin: 11px 7px 0;
+}
+.grow,
+.project,
+.split,
+.graph-wrap,
+.repo-list,
+.file-list {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.port button,
+.port-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.port button:disabled {
+  cursor: default;
+}
+.port .repos button,
+.repo-bar button,
+.file-row button,
+.panel-title button,
+.port-menu button {
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 9px;
+  border-radius: 6px;
+}
+.port .composer input,
+.repo-bar button:last-child {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.port .repos button:hover,
+.port .repo-bar button:hover,
+.file-row button:hover,
+.port-menu button:hover,
+.panel-title button:hover {
+  background: var(--hover);
+}
+.port button.selected {
+  background: var(--selected);
+  color: var(--accent);
+}
+.port .repo-list button {
+  height: 32px;
+  font-weight: 450;
+  gap: 10px;
+  justify-content: flex-start;
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  margin-bottom: 2px;
+}
+.port .repo-list button svg {
+  flex-shrink: 0;
+}
+.port .repo-list,
+.file-list {
+  overflow: auto;
+}
+.project,
+.graph-wrap,
+.diff-pane {
+  display: flex;
+  flex-direction: column;
+}
+.repo-bar,
+.panel-title {
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+  padding: 0 16px;
+}
+.repo-bar strong {
+  font-size: 15px;
+}
+.repo-bar .branch,
+.repo-bar strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.split {
+  display: flex;
+  position: relative;
+}
+.details {
+  width: clamp(295px, 25vw, 465px);
+  border-left: 1px solid var(--border);
+}
+.panel-title {
+  justify-content: space-between;
+  min-height: 44px;
+}
+.panel-title strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.welcome,
+.empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  align-items: center;
+  padding: 32px;
+}
+.welcome img {
+  width: 72px;
+  margin-bottom: 8px;
+}
+.port .welcome h1,
+.port .welcome p {
+  margin: 0;
+}
+.empty {
+  color: var(--muted);
+}
+.description {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  user-select: text;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.file-group {
+  padding: 5px 8px;
+}
+.file-group h4 {
+  margin-bottom: 7px;
+}
+.file-row .file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-start;
+  font-size: 12px;
+  direction: ltr;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.file-name b {
+  color: var(--yellow);
+  font-size: 11px;
+}
+.file-name b.added,
+.file-name b.untracked {
+  color: var(--green);
+}
+.file-name b.deleted {
+  color: var(--red);
+}
+.composer {
+  border-top: 1px solid var(--border);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.composer div input {
+  flex: 1;
+}
+.diff-pane {
+  height: 40%;
+  border-top: 1px solid var(--border);
+}
+.patch {
+  margin: 0;
+  overflow: auto;
+  user-select: text;
+  font: 12px/1.7 var(--mono);
+  padding-bottom: 20px;
+}
+.patch span {
+  display: block;
+  min-width: max-content;
+  padding: 0 16px;
+}
+.patch .added {
+  background: var(--green-bg);
+  color: var(--green);
+}
+.patch .removed {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.patch .hunk {
+  color: var(--cyan);
+  background: var(--raised);
+}
+.port-warn,
+.port-success {
+  padding: 8px 15px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  max-height: 115px;
+  overflow: auto;
+  user-select: text;
+}
+.port-warn {
+  color: var(--orange);
+  background: var(--raised);
+}
+.port-success {
+  color: var(--green);
+}
+.port-menu {
+  position: fixed;
+  z-index: 1000;
+  max-height: 75vh;
+  overflow: auto;
+  background: var(--panel);
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 36px #0005;
+}
+.port-menu button {
+  justify-content: flex-start;
+  width: 100%;
+}
+@media (max-width: 1000px) {
+  .port .repos {
+    width: 184px;
+  }
+  .repo-bar .branch,
+  .repo-bar small {
+    display: none;
+  }
+  .port .details {
+    width: 255px;
+  }
+}
+
+.port .brand {
+  padding: 0 3px;
+  gap: 7px;
+  flex: none;
+}
+.port .brand img {
+  width: 26px;
+}
+.port .brand small {
+  letter-spacing: 0.4px;
+  font-size: 11px;
+  align-self: center;
+}
+.port .repos .theme-toggle {
+  color: var(--muted);
+  padding: 6px;
+}
+.port .repos .theme-toggle:hover {
+  color: var(--text);
+}
+.port .composer > input {
+  flex: none;
+  height: 34px;
+}
+.port .repo-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 10px;
+  margin: 2px 2px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  height: 33px;
+}
+.port .repo-filter:focus-within {
+  border-color: var(--accent);
+}
+.port .repo-filter input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: none;
+}
+.port .repo-filter input::placeholder {
+  color: var(--muted);
+}
+.port .repo-filter button {
+  padding: 3px;
+}
+.port .port-group {
+  height: 37px;
+  flex: none;
+  padding: 0 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--muted);
+}
+.port .port-group span {
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--raised);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.port .repos .pick {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+  padding: 6px 7px;
+}
+.port .repos .pick:hover {
+  color: var(--text);
+}
+.port .repo-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.port .repo-list .icon {
+  color: var(--muted);
+}
+.port .repo-list button.selected {
+  color: var(--text);
+  background: var(--selected);
+  font-weight: 600;
+}
+.port .repo-list button.selected .icon {
+  color: var(--blue);
+}
+.port .repo-list button.selected:hover {
+  background: var(--selected);
+}
+.port .repo-bar button {
+  font-weight: 500;
+}
+.port .repo-bar button.selected {
+  color: var(--blue);
+}
