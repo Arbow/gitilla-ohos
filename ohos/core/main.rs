@@ -3,6 +3,27 @@
 #[path = "../../src-tauri/src/app_error.rs"]
 mod app_error;
 mod actions;
+#[path = "../../src-tauri/src/branches.rs"]
+mod branches;
+mod sequence;
+#[path = "../../src-tauri/src/sequencer.rs"]
+mod sequencer;
+#[path = "../../src-tauri/src/worktrees.rs"]
+mod worktrees;
+// Remote writes use sync::network and never the desktop credential helper.
+mod credentials {
+    pub use crate::activity::output;
+}
+mod push {
+    use std::{path::Path, process::Command};
+    pub fn non_interactive<'a>(_p: &Path, cmd: &'a mut Command) -> Result<&'a mut Command, String> {
+        if cfg!(test) {
+            Ok(cmd.env("GIT_TERMINAL_PROMPT", "0"))
+        } else {
+            Err("请在远程操作中确认推送".into())
+        }
+    }
+}
 #[path = "../../src-tauri/src/conflicts.rs"]
 mod conflicts;
 #[path = "../../src-tauri/src/file_history.rs"]
@@ -71,6 +92,15 @@ struct Request {
     ignore_whitespace: bool,
     allow_large: bool,
     action: String,
+    kind: String,
+    ids: Vec<String>,
+    mainline: Option<usize>,
+    expected_head: String,
+    expected_branch: String,
+    onto: Option<String>,
+    interactive: bool,
+    actions: Option<Vec<String>>,
+    options: Option<sequencer::bisect::Options>,
     choice: String,
     content: String,
     expected: Option<conflicts::ConflictFile>,
@@ -219,6 +249,11 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
                 false
             )?))
         }
+        "repository_rebase_preview" | "repository_reset_preview" | "bisect_visualize" => {
+            sequence::run(path, r)
+        }
+        "repository_commit_operation" if r.action == "status" => sequence::run(path, r),
+        _ if writable && sequence::WRITES.contains(&r.op.as_str()) => sequence::run(path, r),
         "references" | "branch_loss" | "tag_details" | "head_message" => actions::run(path, &r),
         _ if writable && actions::WRITES.contains(&r.op.as_str()) => actions::run(path, &r),
         "identity" | "sync_info" => sync::run(path, &r),
@@ -284,6 +319,12 @@ fn setup(path: &Path, private: &Path, writable: bool) -> Result<(), String> {
 }
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args.len() == 2 && env::var_os("GITILLA_REBASE_ORDER").is_some() {
+        if sequence::edit(Path::new(&args[1])).is_err() {
+            std::process::exit(1)
+        }
+        return;
+    }
     let result = (|| {
         if args.len() != 4 {
             return Err("Invalid invocation".into());
@@ -302,7 +343,8 @@ fn main() {
         let request: Request = parsed.map_err(|_| "无效请求")?;
         let root = Path::new(&args[1]);
         let writable = matches!(args[2].as_str(), "workspace" | "network")
-            && (actions::WRITES.contains(&request.op.as_str())
+            && (sequence::WRITES.contains(&request.op.as_str())
+                || actions::WRITES.contains(&request.op.as_str())
                 || matches!(
                     request.op.as_str(),
                     "amend"

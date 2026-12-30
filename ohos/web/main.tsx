@@ -1,17 +1,22 @@
+import useCommitOperation from "../../src/CommitOperationControls";
+import Toasts from "../../src/Toasts";
+import { ResetDialog } from "./reset";
 import DiffPanel from "../../src/DiffPanel";
 import type { DiffMode } from "../../src/diff";
 import { RepositoryLayoutProvider } from "../../src/LayoutPreferences";
 import { Manage, type Operation } from "./actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import HistoryGraph, { type History } from "../../src/HistoryGraph";
+import HistoryGraph, { type History,type GitRef } from "../../src/HistoryGraph";
 import { I18nProvider } from "../../src/i18n";
 import { Icon } from "../../src/WorkspaceControls";
 import { useSettings, remember, load } from "./accounts";
 import { useGitPreferences } from "../../src/gitPreferences";
 import "../../src/RepositoryWorkspace.css";
 import { Actions, type Prompt, Sync } from "./sync";
-import { readGraphVisibility } from "../../src/graph";
+import { canFastForward, readGraphVisibility } from "../../src/graph";
+import {Menu} from "./bridge";
+import { toWindowPoint } from "../../src/zoom";
 import { invoke } from "./bridge";
 import { Create } from "./create";
 import "../../src/themes.css";
@@ -121,7 +126,7 @@ function Repo({
     setInfo(undefined);
     setError("");
   };
-  const unavailable = () => setError("此操作尚未适配鸿蒙版");
+
   useEffect(() => {
     let active = true;
     invoke<Changes>("changes", { path })
@@ -230,6 +235,41 @@ function Repo({
   }
   const changed = changes ? changes.staged.length + changes.unstaged.length + changes.conflicts.length : 0;
   const branch = graph?.refs.find((x) => x.current && x.kind === "local")?.name;
+  const [reset, resetTo] = useState<{ id: string; mode: string; head: string; branch: string }>();
+  const head = graph?.refs.find((x) => x.kind === "head")?.target || null;
+  const seq = useCommitOperation({
+    history: graph || null,
+    localChanges: changes ? changed : null,
+    repositoryPath: path,
+    refreshRevision: revision,
+    bare: false,
+    operation: diffLock,
+    busy,
+    changesShown: !id,
+    onBusyChange: hold,
+    onRefresh: refresh,
+    onWorktree: () => changeSelection(""),
+    reveal: changeSelection,
+    runTest: () => setError("终端尚未接入"),
+    commitOptions: { author, email, skipHooks },
+    undoEnabled: false,
+  });
+  const sources = (graph?.refs || [])
+    .filter((x) => (x.kind === "local" && !x.current) || (x.kind === "remote" && !x.name.endsWith("/HEAD")))
+    .map((x) => ({
+      name: x.name,
+      ref: "refs/" + (x.kind === "local" ? "heads/" : "remotes/") + x.name,
+      remote: x.kind === "remote",
+    }));
+  const mergeDisabled = seq.disabled || !branch || !sources.length;
+  function mergeItems(ref:GitRef){
+    const source="refs/"+(ref.kind==="local"?"heads/":"remotes/")+ref.name;
+    const enabled=!mergeDisabled&&sources.some(x=>x.ref===source);
+    const item=(mode:"fast-forward"|"no-ff",label:string)=>({id:mode+source,text:label+" · "+ref.name+" → "+branch,enabled,action:()=>seq.merge(source,mode,head,branch||null)});
+    return [...(canFastForward(graph?.commits||[],head,ref.target)?[item("fast-forward","快进")]:[]),item("no-ff","创建合并提交")]
+  }
+  const merge = (source: string | null) =>
+    seq.openMerge(sources, source, head, branch || null, changed > 0);
   return (
     <div className="project">
       <div className={"repo-bar" + (settings.panel.singleRowHeader ? "" : " multiline")}>
@@ -258,6 +298,8 @@ function Repo({
         </button>
         {settings.selector}
         <Actions
+          merge={mergeDisabled ? undefined : () => merge(null)}
+          bisect={busy || seq.toolsLocked ? undefined : () => seq.openBisect()}
           manage={(mode) => manage({ mode, id: mode === "tags" ? id : undefined })}
           disabled={busy}
           path={path}
@@ -266,6 +308,25 @@ function Repo({
           id={id}
         />
       </div>
+      {seq.progress}
+      {seq.dialog}
+      {reset && (
+        <ResetDialog
+          path={path}
+          target={reset}
+          close={() => resetTo(undefined)}
+          busy={busy}
+          hold={hold}
+          done={() => {
+            resetTo(undefined);
+            changeSelection("");
+            chooseFile(undefined);
+            setAmend("");
+            refresh();
+            setNotice("已重置当前分支");
+          }}
+        />
+      )}
       {operation && (
         <Manage
           request={operation}
@@ -340,10 +401,18 @@ function Repo({
               if (ref.kind === "local") ask({ mode: "branch", name: ref.name });
               else manage({ mode: "branches", name: ref.name });
             }}
-            onCherryPick={unavailable}
-            onRevert={unavailable}
-            onRebase={unavailable}
-            commitOperationDisabled
+            onCherryPick={(commits) => seq.open("cherry-pick", commits, head, branch || null)}
+            onRevert={(commit) => seq.open("revert", [commit], head, branch || null)}
+            onRebase={(onto, interactive) => void seq.openRebase(onto, interactive, head, branch || null)}
+            onDrop={(ids, onto) => void seq.openRebase(onto, true, head, branch || null, ids)}
+            mergeItems={mergeItems}
+            onMerge={(ref,x,y)=>{const [left,top]=toWindowPoint(x,y);void Menu.new({items:mergeItems(ref)}).then(menu=>menu.popup({x:left,y:top}))}}
+            mergeDisabled={mergeDisabled}
+            onReset={(id, mode) => {
+              if (head && branch) resetTo({ id, mode, head, branch });
+            }}
+            onBisect={(ids) => seq.openBisect(ids)}
+            commitOperationDisabled={seq.disabled || !branch}
             branchDisabled={busy}
             onTag={(id) => manage({ mode: "tags", id })}
             onTagMenu={(name) => manage({ mode: "tags", name })}
@@ -414,6 +483,7 @@ function Repo({
                 className="primary"
                 disabled={
                   busy ||
+                  seq.toolsLocked ||
                   (!changes?.staged.length && !amend) ||
                   !summary.trim() ||
                   !author.trim() ||
@@ -679,6 +749,7 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <I18nProvider initialLanguage={load("gitilla.language") === "it" ? "it" : "en"}>
+    <Toasts />
     <App />
   </I18nProvider>,
 );

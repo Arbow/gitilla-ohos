@@ -1,3 +1,4 @@
+#[cfg_attr(target_env = "ohos", path = "sequencer/bisect.rs")]
 pub mod bisect;
 use crate::{
     repository::{ensure_idle, git, git_command, inspect_repository},
@@ -573,8 +574,14 @@ pub fn run_rebase(
                         _ => {}
                     }
                 }
-                let (path, sequence_editor) = sequence_editor()?;
-                editor = Some(path);
+                let sequence_editor = if option_env!("GITILLA_BUNDLED_GIT").is_some() {
+                    // The signed worker can edit a todo file without sh, awk or an executable in user storage.
+                    "/data/storage/el1/bundle/libs/arm64/libgraph.so".to_string()
+                } else {
+                    let (path, program) = sequence_editor()?;
+                    editor = Some(path);
+                    program
+                };
                 command
                     .env("GIT_SEQUENCE_EDITOR", sequence_editor)
                     .env("GITILLA_REBASE_ORDER", ids.join(","))

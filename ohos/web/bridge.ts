@@ -19,6 +19,11 @@ export async function invoke<T>(op: string, args: object = {}): Promise<T> {
     args = { ...rest, file: filePath, id: commitId || "" };
     if (op === "repository_diff" || op === "repository_commit_diff") op = "diff";
   }
+  if (op === "repository_stash_create") {
+    const { message, paths, ...rest } = args as { message: string; paths?: string[] };
+    op = "stash_save";
+    args = { ...rest, summary: message, paths: paths || [] };
+  }
   const id = graphHost.start(JSON.stringify({ ...args, op }));
   if (id < 0) throw new Error("请求繁忙，请稍后重试");
   let data = "";

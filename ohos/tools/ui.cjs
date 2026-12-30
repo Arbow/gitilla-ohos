@@ -96,7 +96,7 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     w.document.querySelector(".account-selector-identity").textContent.includes("test@example.invalid"),
   );
   (await wait(".file-row .file-name")).click();
-  const hunk=await wait(".diff-panel .stage-hunk");
+  const hunk = await wait(".diff-panel .stage-hunk");
   assert(!hunk.disabled);
   assert(w.document.querySelector(".diff-whitespace"));
   (await wait(".diff-panel .close-diff")).click();
@@ -149,6 +149,15 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
       .click();
     await wait(".management fieldset");
   }
+  const more = (label) =>
+    Array.from(w.document.querySelectorAll(".repo-metadata button")).find((b) => b.textContent === label);
+  for (let i = 0; i < 120 && more("Merge")?.disabled; i++) await pause();
+  (await wait(".repo-metadata summary")).click();
+  more("Merge").click();
+  assert((await wait(".git-dialog .ref-list")).textContent.includes("main"));
+  (await wait(".git-dialog footer button")).click();
+  await pause();
+  console.log("PASS: original Merge picker and cancel");
   await openAction("Branches");
   assert((await wait(".management select")).textContent.includes("topic"));
   (await wait(".management header button")).click();

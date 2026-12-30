@@ -1,5 +1,7 @@
 use super::{CommitOperationState, read_state, state_path, valid_oid};
-use crate::repository::{ensure_idle, git, git_command, inspect_repository};
+use crate::repository::{ensure_idle, git, git_command};
+#[cfg(not(target_env = "ohos"))]
+use crate::repository::inspect_repository;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
 
@@ -172,7 +174,7 @@ fn recoverable(root: &Path, input: &str) -> Vec<String> {
     }
 }
 
-pub(super) fn execute(
+pub(crate) fn execute(
     root: &Path,
     action: &str,
     options: Options,
@@ -308,6 +310,7 @@ pub(super) fn execute(
     Ok(state)
 }
 
+#[cfg(not(target_env = "ohos"))]
 #[tauri::command]
 pub async fn repository_bisect(
     path: String,
@@ -325,6 +328,7 @@ pub async fn repository_bisect(
     .map_err(|e| e.to_string())?
 }
 
+#[cfg(not(target_env = "ohos"))]
 #[tauri::command]
 pub async fn bisect_visualize(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {

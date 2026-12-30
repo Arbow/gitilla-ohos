@@ -14,6 +14,8 @@ export function Actions({
   path,
   id,
   ask,
+  merge,
+  bisect,
   manage,
   browse,
 }: {
@@ -21,6 +23,8 @@ export function Actions({
   path: string;
   id: string;
   ask: (p: Prompt) => void;
+  merge?: () => void;
+  bisect?: () => void;
   manage: (mode: "branches" | "tags" | "stash") => void;
   browse: () => void;
 }) {
@@ -65,12 +69,12 @@ export function Actions({
         {item("git-branch", t("branch.create"), () => ask({ mode: "branch", id }))}
         {item("folder-git-2", t("repository.openTitle"), browse)}
         {item("refresh-cw", "Fetch", () => ask({ mode: "fetch" }))}
-        {item("git-merge", "Merge", () => ask({ mode: "merge" }))}
+        {item("git-merge", "Merge", merge)}
         {item("git-branch", "Branches", () => manage("branches"))}
         {item("tag", "Tags", () => manage("tags"))}
         {item("archive", "Stash", () => manage("stash"))}
         {item("terminal", "Terminal")}
-        {item("git-branch", t("bisect.menu"))}
+        {item("git-branch", t("bisect.menu"), bisect)}
         {item("list-filter", t("activity.show"))}
         {item("terminal", t("repository.openInTerminal"))}
         {item("square-arrow-out-up-right", t("repository.openInEditor"))}

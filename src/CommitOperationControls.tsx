@@ -186,7 +186,8 @@ export function CommitOperationProgress({ state, busy, changesShown, onAction, o
   </section>;
 }
 
-export default function useCommitOperation({ history, localChanges, openWorktree, reveal, runTest, repositoryPath, refreshRevision, bare, operation, busy, changesShown, onBusyChange, onRefresh, onWorktree }: {
+export default function useCommitOperation({ commitOptions, undoEnabled = true, history, localChanges, openWorktree, reveal, runTest, repositoryPath, refreshRevision, bare, operation, busy, changesShown, onBusyChange, onRefresh, onWorktree }: {
+  commitOptions?: { author: string; email: string; skipHooks: boolean }; undoEnabled?: boolean;
   localChanges: number | null; openWorktree?: (path: string) => void;
   history: History | null; reveal: (id: string) => void; runTest: (command: string) => void;
   repositoryPath: string; refreshRevision: number; bare: boolean; operation: { current: boolean }; busy: boolean; changesShown: boolean;
@@ -215,12 +216,12 @@ export default function useCommitOperation({ history, localChanges, openWorktree
     if (!kind || kind === "bisect") return;
     operation.current = true; onBusyChange(true); setError("");
     try {
-      const result = await invoke<CommitOperationState>("repository_commit_operation", { path: repositoryPath, action, kind, mainline, ids: (commits ?? req?.commits)?.map((commit) => commit.id) ?? [], expectedHead: req?.head ?? "", expectedBranch: req?.branch ?? "", onto: onto ?? req?.onto ?? null, interactive: req?.interactive ?? false, actions: actions ?? null });
+      const result = await invoke<CommitOperationState>("repository_commit_operation", { path: repositoryPath, ...commitOptions, action, kind, mainline, ids: (commits ?? req?.commits)?.map((commit) => commit.id) ?? [], expectedHead: req?.head ?? "", expectedBranch: req?.branch ?? "", onto: onto ?? req?.onto ?? null, interactive: req?.interactive ?? false, actions: actions ?? null });
       setState(result); setRequest(null);
       if (!result.active && result.detail) fail(kind, result.detail);
       else if (!result.active) showToast({ text: kind === "merge" ? action === "abort" ? t("merge.aborted") : action === "fast-forward" ? t("merge.fastForwardCompleted") : t("merge.completed") : kind === "rebase" ? action === "abort" ? t("rebase.aborted") : t("rebase.completed") : kind === "revert"
         ? action === "abort" ? t("revert.aborted") : action === "skip" ? t("revert.skipped") : t("revert.completed")
-        : action === "abort" ? t("cherryPick.aborted") : t("cherryPick.completed"), action: action === "abort" ? undefined : { label: "undo.undo", run: () => requestUndo(repositoryPath, kind) } });
+        : action === "abort" ? t("cherryPick.aborted") : t("cherryPick.completed"), action: !undoEnabled || action === "abort" ? undefined : { label: "undo.undo", run: () => requestUndo(repositoryPath, kind) } });
       onWorktree();
     } catch (cause) {
       // A dirty working directory is the common, fixable case: show the dedicated dialog instead of a bare error line.
@@ -290,7 +291,7 @@ export default function useCommitOperation({ history, localChanges, openWorktree
     if (!req || operation.current || busy) return;
     operation.current = true; onBusyChange(true); setError("");
     try {
-      await invoke("repository_stash_create", { path: repositoryPath, message: t("rebase.beforeRebasing", { branch: req.branch }), paths: null });
+      await invoke("repository_stash_create", { path: repositoryPath, ...commitOptions, message: t("rebase.beforeRebasing", { branch: req.branch }), paths: null });
     } catch (cause) { setError(String(cause)); operation.current = false; onBusyChange(false); onRefresh(); return; }
     operation.current = false; onBusyChange(false);
     showToast({ text: t("rebase.changesStashed") });
@@ -300,7 +301,7 @@ export default function useCommitOperation({ history, localChanges, openWorktree
     if (operation.current || busy) return;
     operation.current = true; onBusyChange(true); setError("");
     try {
-      await invoke("repository_stash_create", { path: repositoryPath, message: t("merge.beforeMerging", { source: shortRef(req.onto ?? "") }), paths: null });
+      await invoke("repository_stash_create", { path: repositoryPath, ...commitOptions, message: t("merge.beforeMerging", { source: shortRef(req.onto ?? "") }), paths: null });
     } catch (cause) { setError(String(cause)); operation.current = false; onBusyChange(false); onRefresh(); return; }
     operation.current = false; onBusyChange(false); setBlocked(null); setRequest(null);
     showToast({ text: t("merge.changesStashed") });
