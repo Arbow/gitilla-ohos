@@ -1,0 +1,243 @@
+import { useEffect, useState } from "react";
+import { readGitAccounts, type GitAccount, type RepositoryGitAccount } from "../../src/gitAccounts";
+import ThemeSettings, { type SettingsSection } from "../../src/ThemeSettings";
+import GitAccountSelector from "../../src/GitAccountSelector";
+import { applyTheme, resolveTheme, systemDarkQuery } from "../../src/themes";
+import { readEditorPreferences, codeStyleProperties } from "../../src/editorPreferences";
+import { readPanelPreferences } from "../../src/panelPreferences";
+import { readZoom, setAppliedZoom } from "../../src/zoom";
+import { invoke } from "./bridge";
+
+export function load(key: string) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+export function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function accountsFromStorage() {
+  const accounts = readGitAccounts(load("gitilla.gitAccounts"));
+  const name = load("author"),
+    email = load("email");
+  if (!load("gitilla.gitAccounts") && name && email)
+    accounts.push({ id: "legacy", name, email, sshKeyPath: "" });
+  return accounts;
+}
+export function useSettings(path: string, locked: boolean) {
+  const [accounts, setAccounts] = useState(accountsFromStorage);
+  const [selected, setSelected] = useState<SettingsSection>();
+  const [local, setLocal] = useState<{ path: string; name: string; email: string }>();
+  const [defaultId, setDefault] = useState(() => load("defaultIdentity") || accounts[0]?.id || "");
+  const [choice, select] = useState({ path: "", id: "" });
+  const [warning, warn] = useState("");
+  const [theme, setTheme] = useState(() =>
+    resolveTheme(load("gitilla.theme") || (load("theme") === "light" ? "github-light" : "gitilla")),
+  );
+  const [panel, panels] = useState(() => readPanelPreferences(load("panels")));
+  const [editor, edit] = useState(() => readEditorPreferences(load("editor")));
+  const [zoom, scale] = useState(() => readZoom(load("zoom")));
+  const key = "identity:" + path;
+  const activeId = choice.path === path ? choice.id : load(key);
+  const profile = accounts.find((a) => a.id === activeId);
+  const fallback = accounts.find((a) => a.id === defaultId);
+  const current: RepositoryGitAccount | null =
+    profile ||
+    (local?.path === path && local.name && local.email
+      ? { id: null, name: local.name, email: local.email, sshKeyPath: null }
+      : local?.path === path
+        ? (fallback ?? null)
+        : null);
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    invoke<{ name: string; email: string }>("identity", { path })
+      .then((v) => {
+        if (live) setLocal({ path, ...v });
+      })
+      .catch(() => {
+        if (live) warn("无法读取仓库提交身份，请在账号菜单中指定账号。");
+      });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  useEffect(() => {
+    const update = () => applyTheme(theme);
+    update();
+    const query = matchMedia(systemDarkQuery);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [theme]);
+  useEffect(() => {
+    document.documentElement.style.zoom = String(zoom);
+    setAppliedZoom(zoom);
+  }, [zoom]);
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "," && !locked && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        setSelected("general");
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [locked]);
+  const choose = (id: string) => {
+    select({ path, id });
+    if (!remember(key, id)) warn("该仓库账号仅在本次会话生效");
+  };
+  function update(list: GitAccount[]) {
+    if (list.some((a) => /[<>\r\n]/.test(a.name + a.email) || !a.email.includes("@"))) {
+      warn("姓名或邮箱格式无效");
+      return;
+    }
+    const def = list.some((a) => a.id === defaultId) ? defaultId : list[0]?.id || "";
+    setAccounts(list);
+    setDefault(def);
+    if (!remember("gitilla.gitAccounts", JSON.stringify(list)) || !remember("defaultIdentity", def))
+      warn("账号仅在本次会话生效");
+    else {
+      remember("author", "");
+      remember("email", "");
+    }
+  }
+  const dialog = selected && (
+    <ThemeSettings
+      open
+      initialSection={selected}
+      onClose={() => setSelected(undefined)}
+      selected={theme}
+      onChange={(t) => {
+        setTheme(t);
+        remember("gitilla.theme", t);
+      }}
+      gitAccounts={accounts}
+      onGitAccountsChange={update}
+      currentGitAccount={current}
+      zoom={zoom}
+      onZoomChange={(z) => {
+        scale(z);
+        remember("zoom", String(z));
+      }}
+      panelPreferences={panel}
+      onPanelPreferencesChange={(v) => {
+        panels(v);
+        remember("panels", JSON.stringify(v));
+      }}
+      editorPreferences={editor}
+      onEditorPreferencesChange={(v) => {
+        edit(v);
+        remember("editor", JSON.stringify(v));
+      }}
+      host={{
+        supports: (id) =>
+          id.startsWith("graph-") ||
+          [
+            "theme",
+            "language",
+            "zoom",
+            "compact-graph",
+            "single-row-header",
+            "skip-hooks",
+            "editor-fontFamily",
+            "editor-fontSize",
+            "editor-wordWrap",
+            "editor-tabWidth",
+            "accounts",
+            "credentials",
+            "gitlab",
+          ].includes(id),
+        unavailable: "鸿蒙版暂不可用",
+        accountsFooter: (
+          <div className="identity-option">
+            {accounts.length > 0 && (
+              <label>
+                默认提交账号
+                <select
+                  className="settings-select"
+                  value={defaultId}
+                  onChange={(e) => {
+                    setDefault(e.target.value);
+                    remember("defaultIdentity", e.target.value);
+                  }}
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} · {a.email}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <p>
+              可在仓库顶部切换账号。未指定时优先使用仓库的 Git 姓名和邮箱，再使用默认账号。选择只在 Gitilla
+              内生效。
+            </p>
+          </div>
+        ),
+        pages: {
+          credentials: (
+            <div className="identity-option">
+              <h3>HTTPS 凭据</h3>
+              <label>
+                默认用户名
+                <input
+                  defaultValue={load("httpsUser")}
+                  onChange={(e) => remember("httpsUser", e.target.value.trim())}
+                />
+              </label>
+              <label>
+                HTTP 代理（可选）
+                <input
+                  placeholder="http://主机:端口"
+                  defaultValue={load("proxy")}
+                  onChange={(e) => remember("proxy", e.target.value.trim())}
+                />
+              </label>
+              <p>访问令牌仅在远程操作时输入，使用后清空。提交账号与远程登录凭据分别设置。</p>
+            </div>
+          ),
+          gitlab: (
+            <div className="identity-option">
+              <h3>GitLab · GitHub · Forgejo</h3>
+              <p>可通过 HTTPS 同步仓库。流水线、议题和合并请求尚未接入。</p>
+            </div>
+          ),
+          about: (
+            <div className="identity-option">
+              <h3>Gitilla 鸿蒙版</h3>
+              <p>Gitilla 0.12.0 · HarmonyOS · ARM64</p>
+              <p>Git 2.56 · libgit2 1.9</p>
+            </div>
+          ),
+        },
+      }}
+    />
+  );
+  return {
+    current,
+    dialog,
+    open: setSelected,
+    warning,
+    clear: () => warn(""),
+    panel,
+    style: codeStyleProperties(editor),
+    selector: (
+      <GitAccountSelector
+        accounts={accounts}
+        current={current}
+        disabled={locked}
+        onSelect={choose}
+        onSettings={() => setSelected("accounts")}
+      />
+    ),
+  };
+}

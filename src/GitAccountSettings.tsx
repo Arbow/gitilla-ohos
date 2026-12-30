@@ -6,7 +6,7 @@ import { Icon } from "./WorkspaceControls";
 import "./GitAccountSettings.css";
 import AccountAvatar from "./AccountAvatar";
 
-export default function GitAccountSettings({ accounts, current, onChange }: { accounts: GitAccount[]; current: RepositoryGitAccount | null; onChange: (accounts: GitAccount[]) => void }) {
+export default function GitAccountSettings({ accounts, current, onChange, sshEnabled = true }: { sshEnabled?: boolean; accounts: GitAccount[]; current: RepositoryGitAccount | null; onChange: (accounts: GitAccount[]) => void }) {
   const { t, language, message } = useI18n();
   const [draft, setDraft] = useState<GitAccount | null>(null);
   const [error, setError] = useState("");
@@ -42,7 +42,7 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
     } catch (cause) { setError(String(cause)); }
   }
   return <section className="git-account-settings" aria-labelledby="git-account-settings-title">
-    <div className="git-account-settings-heading"><h3 id="git-account-settings-title">{t("accounts.title")}</h3><button type="button" onClick={() => { setDraft({ id: crypto.randomUUID(), name: "", email: "", sshKeyPath: "" }); setError(""); }}><Icon name="plus" size={14} />{t("accounts.add")}</button></div>
+    <div className="git-account-settings-heading"><h3 id="git-account-settings-title">{t("accounts.title")}</h3><button type="button" onClick={() => { setDraft({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), name: "", email: "", sshKeyPath: "" }); setError(""); }}><Icon name="plus" size={14} />{t("accounts.add")}</button></div>
     {current?.name && <div className="git-account-current"><AccountAvatar name={current.name} email={current.email ?? ""} size={40} /><span className="git-account-current-identity"><small>{t("accounts.inUseInRepository")}</small><strong>{current.name}</strong><span>{current.email}</span></span></div>}
     <p>{t("accounts.changeActiveHint")}</p>
     <div className="git-account-list">{accounts.map((account) => <article className="git-account-card" key={account.id}>
@@ -61,7 +61,7 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
       <h4>{t(accounts.some((account) => account.id === draft.id) ? "accounts.edit" : "accounts.new")}</h4>
       <label>{t("accounts.authorName")}<input autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} required /></label>
       <label>{t("accounts.authorEmail")}<input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} required /></label>
-      <label className="git-account-ssh-https"><input type="checkbox" checked={usesAgent} onChange={(event) => setDraft({ ...draft, sshAgent: event.target.checked })} /><span><strong>{t("accounts.sshAgent")}</strong><small>{t("accounts.sshAgentHint")}</small></span></label>
+      {sshEnabled && <><label className="git-account-ssh-https"><input type="checkbox" checked={usesAgent} onChange={(event) => setDraft({ ...draft, sshAgent: event.target.checked })} /><span><strong>{t("accounts.sshAgent")}</strong><small>{t("accounts.sshAgentHint")}</small></span></label>
       {usesAgent ? <div className="git-account-agent-key">
         <div className="git-account-agent-row"><label>{t("accounts.sshAgentKey")}<select className="settings-select" disabled={!agentKeys} value={draft.sshAgentKey ?? ""} onChange={(event) => setDraft({ ...draft, sshAgentKey: event.target.value, sshAgentKeyName: agentKeyName(event.target.value) })}>
           <option value="">{t("accounts.sshAgentAnyKey")}</option>
@@ -72,7 +72,7 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
         {!draft.sshAgentKey && <p>{t("accounts.sshAgentAnyKeyHint")}</p>}
       </div> : <div className="git-account-key"><span>{t("accounts.sshPrivateKey")}</span><code title={draft.sshKeyPath || t("accounts.noKeySelected")}>{draft.sshKeyPath || t("accounts.noKeySelected")}</code><button type="button" onClick={() => void chooseKey()}>{t("accounts.chooseKey")}</button>{draft.sshKeyPath && <button type="button" onClick={() => setDraft({ ...draft, sshKeyPath: "" })}>{t("accounts.removeKey")}</button>}</div>}
       {(usesAgent || draft.sshKeyPath) && <label className="git-account-ssh-https"><input type="checkbox" checked={!!draft.sshForHttps} onChange={(event) => setDraft({ ...draft, sshForHttps: event.target.checked })} /><span><strong>{t("accounts.sshForHttps")}</strong><small>{t("accounts.sshForHttpsHint")}</small></span></label>}
-      {!((usesAgent || draft.sshKeyPath) && draft.sshForHttps) && <p>{t("accounts.sshKeyHint")}</p>}
+      {!((usesAgent || draft.sshKeyPath) && draft.sshForHttps) && <p>{t("accounts.sshKeyHint")}</p>}</>}
       <div className="git-account-editor-actions"><button type="submit" className="primary" disabled={!draft.name.trim() || !draft.email.trim()}>{t("accounts.save")}</button><button type="button" onClick={() => setDraft(null)}>{t("common.cancel")}</button></div>
     </form>}
     {current?.id && accounts.some((account) => account.id === current.id && !isActiveGitAccount(account, current)) && <p>{t("accounts.reselectToApplyHint")}</p>}

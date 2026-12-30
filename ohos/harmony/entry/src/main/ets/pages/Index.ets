@@ -87,7 +87,8 @@ class Host {
     const path = action.path || '';
     if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
     if (this.choosing || this.repositories.indexOf(path) === -1) { return '{"error":"请先授权工作区"}'; }
-    return await entry.request(path, 'workspace', this.context.filesDir, body);
+    const sync = ['fetch','pull','push'].indexOf(action.op) !== -1;
+    return await entry.request(path, sync ? 'network' : 'workspace', this.context.filesDir, body);
   }
   start(body: string): number {
     if (this.pending + this.results.size >= 12 || body.length > 65536) { return -1; }

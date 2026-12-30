@@ -146,7 +146,12 @@ function Highlighted({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-export default function ThemeSettings({ open, onClose, selected, onChange, editorPreferences, onEditorPreferencesChange, panelPreferences = defaultPanelPreferences, onPanelPreferencesChange = () => {}, gitAccounts = [], onGitAccountsChange = () => {}, currentGitAccount = null, repositoryPaths = [], initialSection = "general", zoom = defaultZoom, onZoomChange = () => {}, onOpenWhatsNew }: { open: boolean; onClose: () => void; selected: ThemePreference; onChange: (id: ThemePreference) => void; editorPreferences: EditorPreferences; onEditorPreferencesChange: (value: EditorPreferences) => void; panelPreferences?: PanelPreferences; onPanelPreferencesChange?: (value: PanelPreferences) => void; gitAccounts?: GitAccount[]; onGitAccountsChange?: (accounts: GitAccount[]) => void; currentGitAccount?: RepositoryGitAccount | null; repositoryPaths?: string[]; initialSection?: SettingsSection; zoom?: number; onZoomChange?: (value: number) => void; onOpenWhatsNew?: () => void }) {
+export default function ThemeSettings({ host, open, onClose, selected, onChange, editorPreferences, onEditorPreferencesChange, panelPreferences = defaultPanelPreferences, onPanelPreferencesChange = () => {}, gitAccounts = [], onGitAccountsChange = () => {}, currentGitAccount = null, repositoryPaths = [], initialSection = "general", zoom = defaultZoom, onZoomChange = () => {}, onOpenWhatsNew }: { host?: {
+  supports: (id: string) => boolean;
+  pages?: Partial<Record<SettingsSection, ReactNode>>;
+  accountsFooter?: ReactNode;
+  unavailable: string;
+}; open: boolean; onClose: () => void; selected: ThemePreference; onChange: (id: ThemePreference) => void; editorPreferences: EditorPreferences; onEditorPreferencesChange: (value: EditorPreferences) => void; panelPreferences?: PanelPreferences; onPanelPreferencesChange?: (value: PanelPreferences) => void; gitAccounts?: GitAccount[]; onGitAccountsChange?: (accounts: GitAccount[]) => void; currentGitAccount?: RepositoryGitAccount | null; repositoryPaths?: string[]; initialSection?: SettingsSection; zoom?: number; onZoomChange?: (value: number) => void; onOpenWhatsNew?: () => void }) {
   const { t, language, setLanguage, message } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [query, setQuery] = useState("");
@@ -321,7 +326,7 @@ export default function ThemeSettings({ open, onClose, selected, onChange, edito
 
   const renderRow = (row: SettingRow) => <div className={`setting-row${row.wide ? " setting-row-wide" : ""}${row.modified ? " is-modified" : ""}`} key={row.id} data-setting={row.id}>
     <span className="setting-text"><strong><Highlighted text={t(row.title)} query={query} /></strong><small><Highlighted text={t(row.description)} query={query} /></small></span>
-    <span className="setting-control">{row.modified && row.onReset && <button type="button" className="icon-button setting-reset" onClick={row.onReset} aria-label={t("settings.resetNamedToDefault", { name: t(row.title) })} title={t("settings.resetToDefault")}><Icon name="undo-2" size={13} /></button>}{row.control}</span>
+    {host && !host.supports(row.id) ? <span className="setting-control"><small>{host.unavailable}</small></span> : <span className="setting-control">{row.modified && row.onReset && <button type="button" className="icon-button setting-reset" onClick={row.onReset} aria-label={t("settings.resetNamedToDefault", { name: t(row.title) })} title={t("settings.resetToDefault")}><Icon name="undo-2" size={13} /></button>}{row.control}</span>}
   </div>;
   const current = settingsSections.find((item) => item.id === section)!;
   const choose = (id: SettingsSection) => { setQuery(""); setSection(id); };
@@ -349,11 +354,11 @@ export default function ThemeSettings({ open, onClose, selected, onChange, edito
           <h3 className="settings-result-heading"><Icon name={item.icon} size={13} />{t(item.label)}</h3>
           <div className="settings-group">{matches.filter((row) => row.section === item.id).map(renderRow)}</div>
         </Fragment>) : <p className="settings-empty" role="status">{t("settings.noMatches", { query: query.trim() })}</p>
-        : section === "about" ? <AboutSettings onOpenWhatsNew={onOpenWhatsNew} />
+        : host?.pages?.[section] ?? (section === "about" ? <AboutSettings onOpenWhatsNew={onOpenWhatsNew} />
         : section === "gitlab" ? open ? <PipelineSettings /> : null
         : section === "credentials" ? open ? <GitCredentialSettings repositoryPaths={repositoryPaths} /> : null
-        : section === "accounts" ? <GitAccountSettings accounts={gitAccounts} onChange={onGitAccountsChange} current={currentGitAccount} />
-        : <><div className="settings-page-heading"><h3>{t(current.label)}</h3><p>{t(current.description)}</p></div><div className="settings-group">{rows.filter((row) => row.section === section).map(renderRow)}</div></>}
+        : section === "accounts" ? <><GitAccountSettings accounts={gitAccounts} onChange={onGitAccountsChange} current={currentGitAccount} sshEnabled={!host || host.supports("ssh")} />{host?.accountsFooter}</>
+        : <><div className="settings-page-heading"><h3>{t(current.label)}</h3><p>{t(current.description)}</p></div><div className="settings-group">{rows.filter((row) => row.section === section).map(renderRow)}</div></>)}
       </section>
     </div>
   </dialog>;

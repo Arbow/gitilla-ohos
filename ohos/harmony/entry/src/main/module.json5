@@ -32,7 +32,7 @@
         ]
       }
     ],
-    "requestPermissions": [{"name":"ohos.permission.FILE_ACCESS_PERSIST"}],
+    "requestPermissions": [{"name":"ohos.permission.FILE_ACCESS_PERSIST"},{"name":"ohos.permission.INTERNET"}],
     "extractNativeLibs": true,
     "executableBinaryPaths": [
       {

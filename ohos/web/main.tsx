@@ -3,7 +3,10 @@ import { createRoot } from "react-dom/client";
 import HistoryGraph, { type History } from "../../src/HistoryGraph";
 import { I18nProvider } from "../../src/i18n";
 import { Icon } from "../../src/WorkspaceControls";
-import { applyTheme } from "../../src/themes";
+import { useSettings, remember, load } from "./accounts";
+import { useGitPreferences } from "../../src/gitPreferences";
+import "../../src/RepositoryWorkspace.css";
+import { Actions, type Prompt, Sync } from "./sync";
 import { readGraphVisibility } from "../../src/graph";
 import { invoke } from "./bridge";
 import "../../src/themes.css";
@@ -16,18 +19,6 @@ type Details = { files: FileRow[]; subject: string; message: string; author: str
 type Diff = { patch: string; binary: boolean; truncated: boolean; message?: string };
 type Workspace = { paths: string[]; saved: boolean };
 const basename = (path: string) => path.split("/").pop();
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {}
-}
-function load(key: string) {
-  try {
-    return localStorage.getItem(key) || "";
-  } catch {
-    return "";
-  }
-}
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -56,7 +47,19 @@ function Patch({ diff }: { diff: Diff }) {
     </pre>
   );
 }
-function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => void; started: number }) {
+function Repo({
+  path,
+  lock,
+  started,
+  settings,
+  browse,
+}: {
+  settings: ReturnType<typeof useSettings>;
+  browse: () => void;
+  path: string;
+  lock: (v: boolean) => void;
+  started: number;
+}) {
   const [graph, setGraph] = useState<History>();
   const [visibility, setVisibility] = useState(() => readGraphVisibility(null));
   const [changes, setChanges] = useState<Changes>();
@@ -67,8 +70,11 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState("");
-  const [author, setAuthor] = useState(() => load("author"));
-  const [email, setEmail] = useState(() => load("email"));
+  const author = settings.current?.name || "",
+    email = settings.current?.email || "";
+  const [description, setDescription] = useState("");
+  const [prompt, ask] = useState<Prompt>();
+  const { skipHooks } = useGitPreferences();
   const [search, setSearch] = useState<{ query: string; advanced: boolean; id: number }>();
   const [file, chooseFile] = useState<{ file: string; group: string }>();
   const [diff, setDiff] = useState<Diff>();
@@ -101,7 +107,7 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
     setInfo(undefined);
     setError("");
   };
-  const unavailable = () => setError("此版仅支持本地浏览、暂存和提交");
+  const unavailable = () => setError("此操作尚未适配鸿蒙版");
   useEffect(() => {
     let active = true;
     invoke<Changes>("changes", { path })
@@ -156,11 +162,18 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
     setError("");
     setNotice("");
     try {
-      const result = await invoke<Changes & { id: string }>(op, { path, paths, summary, author, email });
+      const result = await invoke<Changes & { id: string }>(op, {
+        path,
+        paths,
+        summary,
+        description,
+        author,
+        email,
+        skipHooks,
+      });
       chooseFile(undefined);
       if (op === "commit") {
-        remember("author", author);
-        remember("email", email);
+        setDescription("");
         setSummary("");
         setNotice("已提交 " + result.id.slice(0, 8));
         refresh();
@@ -205,13 +218,21 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
   const branch = graph?.refs.find((x) => x.current && x.kind === "local")?.name;
   return (
     <div className="project">
-      <div className="repo-bar">
+      <div className={"repo-bar" + (settings.panel.singleRowHeader ? "" : " multiline")}>
         <strong title={ms ? "提交图 " + ms + " ms" : path}>{basename(path)}</strong>
-        <span className="branch">
+        <button className="branch" disabled={busy} onClick={() => ask({ mode: "branch" })}>
           <Icon name="git-branch" />
           {branch || (!graph ? "读取中…" : "HEAD")}
-        </span>
+        </button>
 
+        <button disabled={busy} onClick={() => ask({ mode: "pull" })}>
+          <Icon name="arrow-down" />
+          Pull
+        </button>
+        <button disabled={busy} onClick={() => ask({ mode: "push" })}>
+          <Icon name="arrow-up" />
+          Push
+        </button>
         <div className="grow" />
         <button onClick={() => setSearch({ query: "", advanced: false, id: Date.now() })}>
           <Icon name="search" />
@@ -221,7 +242,27 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
           <Icon name="layers" size={14} />
           工作区 <small>{changes ? changed : "…"}</small>
         </button>
+        {settings.selector}
+        <Actions disabled={busy} path={path} ask={ask} browse={browse} id={id} />
       </div>
+      {prompt && (
+        <Sync
+          path={path}
+          prompt={prompt}
+          busy={busy}
+          close={() => ask(undefined)}
+          lock={(v) => {
+            lock(v);
+            setBusy(v);
+          }}
+          done={(message) => {
+            changeSelection("");
+            refresh();
+            setNotice(message);
+            chooseFile(undefined);
+          }}
+        />
+      )}
       {(error || notice) && (
         <div className={error ? "port-warn" : "port-success"} role="status">
           {error || notice}
@@ -247,12 +288,18 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
             selected={id || null}
             onSelect={changeSelection}
             onWorktree={() => changeSelection("")}
-            onCreateBranch={unavailable}
+            onCreateBranch={(id) => ask({ mode: "branch", id })}
+            onSettings={() => settings.open("graph")}
+            compact={settings.panel.compactGraph}
+            onCheckoutRef={(ref) => {
+              if (ref.kind === "local") ask({ mode: "branch", name: ref.name });
+              else ask({ mode: "pull", name: ref.name });
+            }}
             onCherryPick={unavailable}
             onRevert={unavailable}
             onRebase={unavailable}
             commitOperationDisabled
-            branchDisabled
+            branchDisabled={busy}
             tagDisabled
             filterRequest={search}
           />
@@ -296,11 +343,19 @@ function Repo({ path, lock, started }: { path: string; lock: (v: boolean) => voi
           </div>
           {!id && (
             <div className="composer">
-              <div>
-                <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="提交姓名" />
-                <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="邮箱" />
-              </div>
               <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="提交说明" />
+              <textarea
+                value={description}
+                rows={2}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="详细描述（可选）"
+              />
+              {(!author || !email) && (
+                <button onClick={() => settings.open("accounts")}>
+                  <Icon name="settings-2" />
+                  设置提交账号
+                </button>
+              )}
               <button
                 className="primary"
                 disabled={
@@ -337,8 +392,9 @@ function App() {
   const [error, setError] = useState("");
   const [locked, lock] = useState(false);
   const [pending, setPending] = useState(true);
-  const [light, setLight] = useState(load("theme") === "light");
+
   const { path } = target;
+  const settings = useSettings(path, locked);
   async function activate(next: string) {
     remember("last", next);
     setTarget({ path: next, started: performance.now() });
@@ -369,126 +425,120 @@ function App() {
     void browse("boot");
   }, []);
   return (
-    <div className="port">
-      <aside className="repos">
-        <div className="brand">
-          <img src="icon.svg" alt="" />
-          Gitilla <small>鸿蒙版</small>
-          <div className="grow" />
-          <button
-            className="theme-toggle"
-            aria-label="切换主题"
-            title="切换主题"
-            onClick={() => {
-              applyTheme(light ? "gitilla" : "github-light");
-              remember("theme", light ? "dark" : "light");
-              setLight(!light);
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="17"
-              height="17"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+    <>
+      {settings.dialog}
+      <div className="port" style={settings.style}>
+        <aside className="repos">
+          <div className="brand">
+            <img src="icon.svg" alt="" />
+            Gitilla <small>鸿蒙版</small>
+            <div className="grow" />
+            <button
+              className="theme-toggle"
+              title="设置 (Ctrl+,)"
+              aria-label="设置"
+              disabled={locked}
+              onClick={() => settings.open("general")}
             >
-              {light ? (
-                <path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" />
-              ) : (
-                <>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
-                </>
+              <Icon name="settings-2" size={18} />
+            </button>
+          </div>
+          {workspace && (
+            <div className="repo-filter">
+              <Icon name="search" size={14} />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                aria-label="筛选仓库"
+                placeholder="筛选仓库"
+              />
+              {filter && (
+                <button aria-label="清除筛选" onClick={() => setFilter("")}>
+                  <Icon name="x" size={12} />
+                </button>
               )}
-            </svg>
-          </button>
-        </div>
-        {workspace && (
-          <div className="repo-filter">
-            <Icon name="search" size={14} />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              aria-label="筛选仓库"
-              placeholder="筛选仓库"
-            />
-            {filter && (
-              <button aria-label="清除筛选" onClick={() => setFilter("")}>
-                <Icon name="x" size={12} />
+            </div>
+          )}
+          <div className="port-group">
+            {workspace && (
+              <>
+                本地仓库 <span>{workspace.paths.length}</span>
+              </>
+            )}
+            <div className="grow" />
+            <button
+              className="pick"
+              aria-label="打开工作区"
+              title="打开工作区"
+              disabled={locked || pending}
+              onClick={() => browse("choose")}
+            >
+              <Icon name="folder-open" size={15} />
+              打开
+            </button>
+          </div>
+          {workspace && (
+            <>
+              <div className="repo-list">
+                {workspace.paths
+                  .filter((p) => basename(p)?.toLowerCase().includes(filter.toLowerCase()))
+                  .map((p) => (
+                    <button
+                      key={p}
+                      className={path === p ? "selected" : ""}
+                      title={p}
+                      disabled={locked || pending}
+                      onClick={() => {
+                        if (p !== path) void activate(p);
+                      }}
+                    >
+                      <Icon name="folder-git-2" size={15} />
+                      <span>{basename(p)}</span>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+          {workspace && !workspace.saved && <div className="port-warn">当前授权仅本次有效</div>}
+          {error && <div className="port-warn">{error}</div>}
+          {settings.warning && (
+            <div className="port-warn">
+              {settings.warning}
+              <button onClick={settings.clear}>×</button>
+            </div>
+          )}
+        </aside>
+        {path ? (
+          <Repo
+            key={path + ":" + target.started}
+            path={path}
+            lock={lock}
+            started={target.started}
+            settings={settings}
+            browse={() => browse("choose")}
+          />
+        ) : (
+          <div className="welcome">
+            <img src="icon.svg" />
+            <h1>{pending ? "请选择工作区" : workspace ? "选择一个本地仓库" : "打开你的 Git 仓库"}</h1>
+            <p>
+              {workspace
+                ? "从左侧选择仓库，查看提交图和文件差异。"
+                : "选择仓库或包含多个仓库的文件夹。确认后会在本机记住目录读写授权。"}
+            </p>
+            {!pending && !workspace && (
+              <button className="primary" onClick={() => browse("choose")}>
+                选择文件夹
               </button>
             )}
           </div>
         )}
-        <div className="port-group">
-          {workspace && (
-            <>
-              本地仓库 <span>{workspace.paths.length}</span>
-            </>
-          )}
-          <div className="grow" />
-          <button
-            className="pick"
-            aria-label="打开工作区"
-            title="打开工作区"
-            disabled={locked || pending}
-            onClick={() => browse("choose")}
-          >
-            <Icon name="folder-open" size={15} />
-            打开
-          </button>
-        </div>
-        {workspace && (
-          <>
-            <div className="repo-list">
-              {workspace.paths
-                .filter((p) => basename(p)?.toLowerCase().includes(filter.toLowerCase()))
-                .map((p) => (
-                  <button
-                    key={p}
-                    className={path === p ? "selected" : ""}
-                    title={p}
-                    disabled={locked || pending}
-                    onClick={() => {
-                      if (p !== path) void activate(p);
-                    }}
-                  >
-                    <Icon name="folder-git-2" size={15} />
-                    <span>{basename(p)}</span>
-                  </button>
-                ))}
-            </div>
-          </>
-        )}
-        {workspace && !workspace.saved && <div className="port-warn">当前授权仅本次有效</div>}
-        {error && <div className="port-warn">{error}</div>}
-      </aside>
-      {path ? (
-        <Repo key={path + ":" + target.started} path={path} lock={lock} started={target.started} />
-      ) : (
-        <div className="welcome">
-          <img src="icon.svg" />
-          <h1>{pending ? "请选择工作区" : workspace ? "选择一个本地仓库" : "打开你的 Git 仓库"}</h1>
-          <p>
-            {workspace
-              ? "从左侧选择仓库，查看提交图和文件差异。"
-              : "选择仓库或包含多个仓库的文件夹。确认后会在本机记住目录读写授权。"}
-          </p>
-          {!pending && !workspace && (
-            <button className="primary" onClick={() => browse("choose")}>
-              选择文件夹
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }
-applyTheme(load("theme") === "light" ? "github-light" : "gitilla");
 createRoot(document.getElementById("root")!).render(
-  <I18nProvider initialLanguage="en">
+  <I18nProvider initialLanguage={load("gitilla.language") === "it" ? "it" : "en"}>
     <App />
   </I18nProvider>,
 );

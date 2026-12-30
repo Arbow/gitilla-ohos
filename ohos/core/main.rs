@@ -22,6 +22,7 @@ mod repository;
 mod staging;
 #[path = "../../src-tauri/src/stash.rs"]
 mod stash;
+mod sync;
 #[cfg(test)]
 #[path = "../../src-tauri/src/test_support.rs"]
 mod test_support;
@@ -35,6 +36,15 @@ use std::{env, io::Read, path::Path};
 #[serde(default, rename_all = "camelCase")]
 struct Request {
     op: String,
+    remote: String,
+    url: String,
+    username: String,
+    token: String,
+    branch: String,
+    target: String,
+    track: bool,
+    skip_hooks: bool,
+    proxy: String,
     limit: usize,
     show_tags: bool,
     show_stashes: bool,
@@ -117,6 +127,8 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
                 false
             )?))
         }
+        "identity" | "sync_info" => sync::run(path, &r),
+        _ if writable => sync::run(path, &r),
         _ => Err("只读仓库或操作不可用".into()),
     }
 }
@@ -171,9 +183,23 @@ fn main() {
             .map_err(|e| e.to_string())?;
         let request: Request = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let root = Path::new(&args[1]);
-        let writable =
-            args[2] == "workspace" && matches!(request.op.as_str(), "stage" | "unstage" | "commit");
-        setup(root, Path::new(&args[3]), writable)?;
+        let writable = matches!(args[2].as_str(), "workspace" | "network")
+            && matches!(
+                request.op.as_str(),
+                "stage"
+                    | "unstage"
+                    | "commit"
+                    | "fetch"
+                    | "pull"
+                    | "push"
+                    | "remote_add"
+                    | "remote_edit"
+                    | "remote_remove"
+                    | "merge_ff"
+                    | "branch_create"
+                    | "branch_switch"
+            );
+        setup(root, Path::new(&args[3]), writable && !request.skip_hooks)?;
         run(root, writable, request)
     })();
     println!(

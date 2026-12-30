@@ -19,7 +19,10 @@ await build({
           return source.replace('import icons from "./assets/icons.svg";', 'const icons = "";');
       },
       resolveId(id, from) {
-        if (!from?.endsWith("/HistoryGraph.tsx")) return;
+        if (!from?.endsWith("/HistoryGraph.tsx")) {
+          if (id === "@tauri-apps/api/core" && from?.includes("/src/")) return resolve("web/desktop.ts");
+          return;
+        }
         if (["@tauri-apps/api/core", "@tauri-apps/api/menu", "@tauri-apps/plugin-opener"].includes(id))
           return resolve("web/bridge.ts");
       },

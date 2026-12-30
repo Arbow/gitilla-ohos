@@ -18,7 +18,7 @@ export async function invoke<T>(op: string, args: object = {}): Promise<T> {
   return value.data;
 }
 export async function openUrl() {
-  /* This build keeps all repository content offline. */
+  /* Repository links cannot navigate the local ArkWeb host. */
 }
 type Item = { text?: string; checked?: boolean; enabled?: boolean; action?: () => void; items?: Item[] };
 export class Menu {

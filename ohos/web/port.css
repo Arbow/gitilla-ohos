@@ -93,7 +93,7 @@
   border-radius: 6px;
 }
 .port .composer input,
-.repo-bar button:last-child {
+.port .composer textarea {
   border: 1px solid var(--border);
   background: var(--bg);
   min-width: 0;
@@ -415,4 +415,123 @@
 }
 .port .repo-bar button.selected {
   color: var(--blue);
+}
+.repo-bar.multiline,
+.repo-bar {
+  flex-wrap: wrap;
+  row-gap: 5px;
+  padding-block: 7px;
+}
+.repo-bar.multiline .grow {
+  flex-basis: 100%;
+  height: 0;
+}
+.repo-bar .git-account-selector {
+  margin-left: 0;
+}
+.repo-bar .git-account-menu {
+  left: auto;
+  right: 0;
+}
+.repo-bar .git-account-selector strong {
+  font-size: 12px;
+}
+.repo-bar .git-account-menu button,
+.repo-bar .repo-metadata button {
+  justify-content: flex-start;
+}
+.port .repo-metadata .action-trigger:disabled {
+  opacity: 0.45;
+}
+.repo-bar .repo-metadata > div {
+  background: var(--raised);
+  z-index: 35;
+}
+.port .patch {
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  tab-size: var(--code-tab);
+  white-space: var(--code-wrap);
+}
+.composer textarea {
+  resize: vertical;
+  max-height: 140px;
+  min-height: 42px;
+  font: inherit;
+}
+.sync-dialog {
+  color: var(--text);
+  background: var(--panel);
+  width: min(440px, 90vw);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: var(--shadow-pop);
+}
+.sync-dialog::backdrop {
+  background: var(--backdrop);
+}
+.sync-dialog fieldset,
+.identity-option,
+.sync-dialog label,
+.identity-option label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.sync-dialog fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  gap: 14px;
+}
+.sync-dialog header,
+.sync-dialog footer,
+.sync-dialog .check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sync-dialog .check {
+  justify-content: flex-start;
+}
+.sync-dialog p,
+.identity-option p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.sync-dialog input:not([type="checkbox"]),
+.identity-option input,
+.sync-dialog select,
+.identity-option select {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font: inherit;
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.sync-dialog button {
+  padding: 8px 12px;
+}
+.sync-dialog button:disabled {
+  opacity: 0.5;
+}
+.sync-dialog [role="alert"] {
+  color: var(--red);
+}
+@media (max-width: 1200px) {
+  .repo-bar .account-selector-identity {
+    display: none;
+  }
+  .repo-bar {
+    padding-inline: 9px;
+    gap: 5px;
+  }
 }

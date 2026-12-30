@@ -104,6 +104,8 @@ assert.equal((await call("changes", repo)).data.length, 147990);
 assert.equal(mode, "workspace");
 await call("stage", repo);
 assert.equal(mode, "workspace");
+await call("fetch", repo);
+assert.equal(mode, "network");
 assert.equal(picks, 1);
 prefs.delete("access"); // upgrade from an older read-only grant
 app = new Host({});

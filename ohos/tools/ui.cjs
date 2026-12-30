@@ -1,0 +1,145 @@
+const { JSDOM } = require("jsdom"),
+  fs = require("fs"),
+  cp = require("child_process"),
+  path = require("path"),
+  assert = require("assert/strict");
+const raw = "harmony/entry/src/main/resources/rawfile/";
+const d = new JSDOM('<div id="root"></div>', {
+  url: "https://localhost",
+  runScripts: "outside-only",
+  pretendToBeVisual: true,
+});
+const w = d.window;
+w.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+  unobserve() {}
+};
+w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+w.HTMLElement.prototype.scrollIntoView = () => {};
+w.HTMLElement.prototype.scrollTo = () => {};
+w.TextEncoder = TextEncoder;
+w.TextDecoder = TextDecoder;
+const results = new Map();
+let id = 1;
+const repo = fs.mkdtempSync(path.join(require("os").tmpdir(), "gitilla-check-"));
+const git = (...args) => cp.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+git("init", "-q", "-b", "main");
+fs.writeFileSync(repo + "/hello", "test");
+w.HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+w.HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+
+w.graphHost = {
+  start(s) {
+    const req = JSON.parse(s),
+      k = id++;
+    if (req.op === "boot") {
+      results.set(k, JSON.stringify({ data: { paths: [repo], saved: true } }));
+      return k;
+    }
+    const proc = cp.execFile(
+      "core/target/release/graph",
+      [repo, "workspace", process.cwd()],
+      (err, out) => {
+        if (err) throw err;
+        results.set(k, out);
+      },
+    );
+    proc.stdin.end(s);
+    return k;
+  },
+  poll(k, offset) {
+    return results.has(k) ? "!" + results.get(k).slice(offset) : "";
+  },
+};
+w.eval(fs.readFileSync(raw + "workspace.js", "utf8"));
+async function wait(q) {
+  for (let n = 0; n < 60; n++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const elt = w.document.querySelector(q);
+    if (elt) return elt;
+  }
+  throw Error(q);
+}
+function type(input, value) {
+  Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value").set.call(input, value);
+  input.dispatchEvent(new w.Event("input", { bubbles: true }));
+}
+const pause = () => new Promise((r) => setTimeout(r, 130));
+(async () => {
+  await wait(".file-row");
+  assert(!w.document.querySelector('input[placeholder="邮箱"]'));
+  assert(!w.document.body.textContent.includes("开启编辑"));
+  (await wait(".theme-toggle")).click();
+  await wait(".theme-settings[open] .settings-search input");
+  assert.equal(w.document.querySelectorAll('.theme-settings [role="tab"]').length, 9);
+  (await wait(".theme-settings header button")).click();
+  await pause();
+  (await wait(".git-account-selector summary")).click();
+  (await wait(".git-account-menu .account-menu-action:last-child")).click();
+  (await wait(".git-account-settings-heading button")).click();
+  const form = await wait(".git-account-editor");
+  type(form.querySelector("input"), "Fixture");
+  type(form.querySelector('input[type="email"]'), "test@example.invalid");
+  await pause();
+  form.querySelector('button[type="submit"]').click();
+  await wait(".git-account-card");
+  (await wait(".theme-settings header button")).click();
+  await pause();
+  assert(
+    w.document.querySelector(".account-selector-identity").textContent.includes("test@example.invalid"),
+  );
+  (await wait(".file-row button:last-child")).click();
+  type(await wait(".composer input"), "First");
+  for (let i = 0; i < 40 && w.document.querySelector(".composer .primary").disabled; i++) await pause();
+  assert.equal(w.document.querySelector(".composer .primary").disabled, false);
+  w.document.querySelector(".composer .primary").click();
+  await wait(".port-success");
+  assert.equal(git("log", "-1", "--format=%an <%ae>"), "Fixture <test@example.invalid>");
+  (await wait(".repo-metadata summary")).click();
+  (await wait(".repo-metadata button:first-child")).click();
+  await wait(".sync-dialog select");
+  type(await wait(".sync-dialog input"), "topic");
+  await pause();
+  (await wait(".sync-dialog .primary")).click();
+  for (let i = 0; i < 40 && w.document.querySelector(".sync-dialog"); i++) await pause();
+  assert.equal(git("branch", "--show-current"), "topic");
+  (await wait(".repo-metadata summary")).click();
+  const manage = Array.from(w.document.querySelectorAll(".repo-metadata button")).find(
+    (el) => el.textContent === "Remotes",
+  );
+  manage.click();
+  const url = await wait('.sync-dialog input[placeholder^="https"]');
+  type(url, "https://example.invalid/project.git");
+  await pause();
+  (await wait(".sync-dialog .primary")).click();
+  for (let i = 0; i < 40 && !git("remote"); i++) await pause();
+  assert.equal(git("remote", "get-url", "origin"), "https://example.invalid/project.git");
+  await wait(".sync-dialog footer button:not(.primary)");
+  (await wait(".sync-dialog header button")).click();
+  await pause();
+  const push = Array.from(w.document.querySelectorAll(".repo-bar button")).find(
+    (el) => el.textContent === "Push",
+  );
+  push.click();
+  type(await wait('.sync-dialog input[type="password"]'), "fixture-only");
+  (await wait(".sync-dialog .primary")).click();
+  await pause();
+  assert(w.document.querySelector(".sync-dialog .primary").textContent.includes("确认"));
+  assert(!JSON.stringify(w.localStorage).includes("fixture-only"));
+  (await wait(".sync-dialog header button")).click();
+  await pause();
+  console.log("PASS: remote configuration, push confirmation and transient credential");
+  console.log(
+    "PASS: original settings, account editor, selector, commit identity, repository menu and branch switch",
+  );
+})().finally(() => {
+  w.close();
+  fs.rmSync(repo, { recursive: true, force: true });
+});
