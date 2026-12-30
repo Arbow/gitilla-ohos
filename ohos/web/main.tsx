@@ -9,6 +9,7 @@ import "../../src/RepositoryWorkspace.css";
 import { Actions, type Prompt, Sync } from "./sync";
 import { readGraphVisibility } from "../../src/graph";
 import { invoke } from "./bridge";
+import { Create } from "./create";
 import "../../src/themes.css";
 import "../../src/App.css";
 import "./port.css";
@@ -17,7 +18,7 @@ type FileRow = { path: string; status: string };
 type Changes = { staged: FileRow[]; unstaged: FileRow[]; conflicts: FileRow[] };
 type Details = { files: FileRow[]; subject: string; message: string; author: string; timestamp: number };
 type Diff = { patch: string; binary: boolean; truncated: boolean; message?: string };
-type Workspace = { paths: string[]; saved: boolean };
+type Workspace = { parent?: string; paths: string[]; saved: boolean };
 const basename = (path: string) => path.split("/").pop();
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -395,6 +396,12 @@ function App() {
 
   const { path } = target;
   const settings = useSettings(path, locked);
+  const [create, start] = useState<"init" | "clone">();
+  useEffect(() => {
+    const alert = (event: Event) => setError((event as CustomEvent<string>).detail);
+    window.addEventListener("credential-warning", alert);
+    return () => window.removeEventListener("credential-warning", alert);
+  }, []);
   async function activate(next: string) {
     remember("last", next);
     setTarget({ path: next, started: performance.now() });
@@ -427,6 +434,19 @@ function App() {
   return (
     <>
       {settings.dialog}
+      {create && workspace?.parent && (
+        <Create
+          parent={workspace.parent}
+          initial={create}
+          close={() => start(undefined)}
+          created={(newPath) => {
+            setWorkspace({ ...workspace, paths: [...workspace.paths, newPath].sort() });
+            start(undefined);
+            setFilter("");
+            void activate(newPath);
+          }}
+        />
+      )}
       <div className="port" style={settings.style}>
         <aside className="repos">
           <div className="brand">
@@ -457,6 +477,18 @@ function App() {
                   <Icon name="x" size={12} />
                 </button>
               )}
+            </div>
+          )}
+          {workspace?.parent && (
+            <div className="create-actions">
+              <button disabled={locked || pending} onClick={() => start("clone")}>
+                <Icon name="arrow-down" size={14} />
+                克隆
+              </button>
+              <button disabled={locked || pending} onClick={() => start("init")}>
+                <Icon name="plus" size={14} />
+                新建
+              </button>
             </div>
           )}
           <div className="port-group">
@@ -520,10 +552,20 @@ function App() {
         ) : (
           <div className="welcome">
             <img src="icon.svg" />
-            <h1>{pending ? "请选择工作区" : workspace ? "选择一个本地仓库" : "打开你的 Git 仓库"}</h1>
+            <h1>
+              {pending
+                ? "请选择工作区"
+                : workspace
+                  ? workspace.paths.length
+                    ? "选择一个本地仓库"
+                    : "新建或克隆仓库"
+                  : "打开你的 Git 仓库"}
+            </h1>
             <p>
               {workspace
-                ? "从左侧选择仓库，查看提交图和文件差异。"
+                ? workspace.paths.length
+                  ? "从左侧选择仓库，查看提交图和文件差异。"
+                  : "当前工作区没有仓库，可以从左侧克隆或新建。"
                 : "选择仓库或包含多个仓库的文件夹。确认后会在本机记住目录读写授权。"}
             </p>
             {!pending && !workspace && (

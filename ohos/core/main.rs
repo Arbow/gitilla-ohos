@@ -16,6 +16,8 @@ mod diff;
 mod history;
 #[path = "../../src-tauri/src/hunks.rs"]
 mod hunks;
+#[path = "../../src-tauri/src/init.rs"]
+mod init;
 #[path = "../../src-tauri/src/repository.rs"]
 mod repository;
 #[path = "../../src-tauri/src/staging.rs"]
@@ -36,6 +38,8 @@ use std::{env, io::Read, path::Path};
 #[serde(default, rename_all = "camelCase")]
 struct Request {
     op: String,
+    folder: String,
+    depth: i32,
     remote: String,
     url: String,
     username: String,
@@ -181,7 +185,9 @@ fn main() {
             .take(131072)
             .read_to_end(&mut body)
             .map_err(|e| e.to_string())?;
-        let request: Request = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        let parsed = serde_json::from_slice(&body);
+        body.fill(0);
+        let request: Request = parsed.map_err(|_| "无效请求")?;
         let root = Path::new(&args[1]);
         let writable = matches!(args[2].as_str(), "workspace" | "network")
             && matches!(
@@ -200,6 +206,10 @@ fn main() {
                     | "branch_switch"
             );
         setup(root, Path::new(&args[3]), writable && !request.skip_hooks)?;
+        if args[2] == "create" && matches!(request.op.as_str(), "init" | "clone") {
+            // Only the host supplies both the authorized parent and job directory.
+            return sync::create(root, Path::new(&args[3]), &request);
+        }
         run(root, writable, request)
     })();
     println!(

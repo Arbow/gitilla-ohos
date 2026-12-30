@@ -535,3 +535,22 @@
     gap: 5px;
   }
 }
+.port .create-actions {
+  display: flex;
+  gap: 8px;
+  margin: 0 2px 6px;
+}
+.port .create-actions button {
+  flex: 1;
+  border: 1px solid var(--border);
+  background: var(--chrome);
+  height: 30px;
+}
+.sync-dialog progress {
+  width: 100%;
+  accent-color: var(--blue);
+}
+.sync-dialog {
+  max-height: 90vh;
+  overflow-y: auto;
+}

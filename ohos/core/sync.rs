@@ -18,6 +18,8 @@ unsafe extern "C" {
         token: *const c_char,
         spec: *const c_char,
         push: i32,
+        job: *const c_char,
+        depth: i32,
     ) -> i32;
 }
 fn read(p: &Path, args: &[&str]) -> Result<String> {
@@ -137,7 +139,53 @@ fn info(p: &Path) -> Result<Value> {
         json!({"branch":branch,"branches":locals.lines().collect::<Vec<_>>(),"remotes":remotes,"upstream":upstream,"counts":counts}),
     )
 }
+pub(super) fn create(parent: &Path, job: &Path, r: &Request) -> Result<Value> {
+    let name = &r.folder;
+    if !parent.is_absolute()
+        || !parent.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || parent.join(".git").symlink_metadata().is_ok()
+    {
+        return Err("请选择仓库外的工作区".into());
+    }
+    if name.is_empty()
+        || name.trim() != name
+        || name.starts_with('.')
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+        || name == "node_modules"
+    {
+        return Err("请输入工作区内的新文件夹名称".into());
+    }
+    if r.op == "init" {
+        crate::init::init_repository(parent, name, &r.branch)?;
+    } else {
+        if !r.branch.is_empty() {
+            check_branch(parent, &r.branch)?;
+        }
+        if !(0..=1_000_000).contains(&r.depth) {
+            return Err("克隆深度无效".into());
+        }
+        let dst = parent.join(name);
+        std::fs::create_dir(&dst).map_err(|_| "目标目录已存在或不可写")?;
+        if let Err(err) = do_network(&dst, r, &r.url, &r.branch, false, Some(job)) {
+            // Only remove an empty directory we just reserved.
+            let _ = std::fs::remove_dir(&dst);
+            return Err(err);
+        }
+    }
+    Ok(json!(name))
+}
 fn network(p: &Path, r: &Request, url: &str, spec: &str, push: bool) -> Result<()> {
+    do_network(p, r, url, spec, push, None)
+}
+fn do_network(
+    p: &Path,
+    r: &Request,
+    url: &str,
+    spec: &str,
+    push: bool,
+    job: Option<&Path>,
+) -> Result<()> {
     if !endpoint(url) || r.url != url {
         return Err("请确认远程地址。仅支持不含密码的 HTTPS 地址".into());
     }
@@ -164,17 +212,20 @@ fn network(p: &Path, r: &Request, url: &str, spec: &str, push: bool) -> Result<(
     }
     // libgit2 requires the pack directory even for a loose-only repository.
     // Never follow a redirected objects directory outside the selected root.
-    let objects = p.join(".git/objects");
-    let pack = objects.join("pack");
-    if !objects.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return Err("仓库对象目录不可用".into());
+    if job.is_none() {
+        let objects = p.join(".git/objects");
+        let pack = objects.join("pack");
+        if !objects.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err("仓库对象目录不可用".into());
+        }
+        if !push && !pack.try_exists().map_err(|_| "无法访问仓库对象目录")? {
+            std::fs::create_dir(&pack).map_err(|_| "无法创建仓库 pack 目录")?;
+        }
+        if pack.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+            return Err("仓库 pack 目录不可用".into());
+        }
     }
-    if !push && !pack.try_exists().map_err(|_| "无法访问仓库对象目录")? {
-        std::fs::create_dir(&pack).map_err(|_| "无法创建仓库 pack 目录")?;
-    }
-    if pack.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-        return Err("仓库 pack 目录不可用".into());
-    }
+    let job = CString::new(job.and_then(Path::to_str).unwrap_or("")).map_err(|_| "无效任务")?;
     let mut ca = tempfile::NamedTempFile::new().map_err(|_| "无法创建证书文件")?;
     ca.write_all(include_bytes!(env!("GITILLA_CA")))
         .map_err(|_| "无法写入证书")?;
@@ -207,10 +258,13 @@ fn network(p: &Path, r: &Request, url: &str, spec: &str, push: bool) -> Result<(
             token.as_ptr(),
             refs.as_ptr(),
             push as i32,
+            job.as_ptr(),
+            r.depth,
         )
     };
     match rc {
         0 => Ok(()),
+        -104 => Err("克隆已取消".into()),
         -101 => Err("远端需要认证或认证失败，请填写用户名与访问令牌".into()),
         -102 => Err("远端拒绝推送，请先抓取并检查分支保护和提交历史".into()),
         -103 => Err("远端 HTTPS 证书校验失败".into()),

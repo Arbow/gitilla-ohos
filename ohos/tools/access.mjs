@@ -15,10 +15,27 @@ let response = [selected],
   picks = 0,
   mode,
   denied = false;
+let stored = "",
+  used = "",
+  fail = false,
+  noRepos = false;
+const credentials = {
+  async save(url, user, value) {
+    stored = value;
+  },
+  async read(url, user, status) {
+    return status && stored ? "saved" : stored;
+  },
+  async forget() {
+    stored = "";
+  },
+};
 const fs = {
+  mkdirSync: () => {},
+  rmdirSync: () => {},
   statSync: () => ({ isDirectory: () => true }),
   lstatSync: () => ({ isDirectory: () => true }),
-  listFile: async () => ["sample", "node_modules", ".hidden"],
+  listFile: async () => (noRepos ? [] : ["sample", "node_modules", ".hidden"]),
   accessSync: (p) => p === repo + "/.git",
 };
 const picker = {
@@ -50,6 +67,7 @@ const Host = Function(
   "fileUri",
   "fileShare",
   "preferences",
+  "Credentials",
   "entry",
   code + ";return Host",
 )(
@@ -70,8 +88,17 @@ const Host = Function(
       flush: async () => {},
     }),
   },
+  credentials,
   {
-    async request(p, m) {
+    async request(p, m, home, body) {
+      const action = JSON.parse(body);
+      used = action.token;
+      if (fail) return JSON.stringify({ error: "denied" });
+      if (m === "create") {
+        assert.equal(p, root);
+        return JSON.stringify({ data: action.folder });
+      }
+
       assert.equal(p, repo);
       mode = m;
       return JSON.stringify({ data: "中".repeat(47990) + "🌳".repeat(50000) });
@@ -79,8 +106,8 @@ const Host = Function(
   },
 );
 let app = new Host({});
-async function call(op, path) {
-  const id = app.start(JSON.stringify({ op, path }));
+async function call(op, path, extra = {}) {
+  const id = app.start(JSON.stringify({ op, path, ...extra }));
   let value = "";
   for (let n = 0; n < 100; n++) {
     await new Promise((r) => setImmediate(r));
@@ -121,4 +148,27 @@ response = [selected];
 assert.equal((await call("choose")).data.saved, true);
 console.log(
   "PASS: first picker, read/write restore, upgrade, revoked access retry, large Unicode responses",
+);
+
+const auth = { url: "https://example.invalid/q", username: "qa", token: "sample-only", saveToken: true };
+fail = true;
+assert.ok((await call("fetch", repo, auth)).error);
+assert.equal(stored, "");
+fail = false;
+await call("fetch", repo, auth);
+assert.equal(stored, auth.token);
+const status = await call("credential_status", repo, auth);
+assert.deepEqual(status, { data: true });
+await call("push", repo, { ...auth, token: "", useSaved: true });
+assert.equal(used, auth.token);
+await call("credential_forget", repo, auth);
+assert.equal(stored, "");
+assert.ok((await call("clone", "/outside", { folder: "new" })).error);
+assert.ok((await call("init", repo, { folder: "new" })).error);
+noRepos = true;
+app = new Host({ filesDir: "/private" });
+assert.deepEqual((await call("choose")).data.paths, []);
+assert.equal((await call("clone", root, { folder: "new" })).data, root + "/new");
+console.log(
+  "PASS: authorized empty parent, create routing, token isolation, success-only save, reuse and deletion",
 );

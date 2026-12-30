@@ -202,7 +202,10 @@ export function useSettings(path: string, locked: boolean) {
                   onChange={(e) => remember("proxy", e.target.value.trim())}
                 />
               </label>
-              <p>访问令牌仅在远程操作时输入，使用后清空。提交账号与远程登录凭据分别设置。</p>
+              <p>
+                在克隆、抓取、拉取或推送窗口可选择保存令牌。系统凭据按完整 HTTPS
+                地址和用户名区分。在同一窗口可移除已保存的令牌。
+              </p>
             </div>
           ),
           gitlab: (

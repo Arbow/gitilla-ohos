@@ -15,6 +15,7 @@ export async function invoke<T>(op: string, args: object = {}): Promise<T> {
   }
   const value = JSON.parse(data);
   if (value.error) throw new Error(localizeMessage("en", value.error));
+  if (value.warning) window.dispatchEvent(new CustomEvent("credential-warning", { detail: value.warning }));
   return value.data;
 }
 export async function openUrl() {

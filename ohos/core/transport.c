@@ -2,10 +2,31 @@
 // follow a repository URL rewrite with credentials entered for another host.
 #include <git2.h>
 #include <string.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <limits.h>
 struct auth {
     const char *url, *user, *token;
     int attempted, rejected;
+    char progress[PATH_MAX], cancel[PATH_MAX];
+    int last, cancelled;
 };
+static int report(struct auth *a, int percent) {
+    if (!access(a->cancel,F_OK)) { a->cancelled=1; return GIT_EUSER; }
+    if (percent != a->last) {
+        FILE *file = fopen(a->progress,"w");
+        if (file) { fprintf(file,"%d",percent); fclose(file); }
+        a->last=percent;
+    }
+    return 0;
+}
+static int receive(const git_indexer_progress *s,void *data) {
+    return report(data,s->total_objects ? (int)(85.0*s->received_objects/s->total_objects):1);
+}
+static int checkout(git_checkout_notify_t why,const char *path,const git_diff_file *base,
+                    const git_diff_file *target,const git_diff_file *workdir,void *data) {
+    return report(data,95);
+}
 static int credentials(git_credential **out, const char *url, const char *username,
                        unsigned int types, void *data) {
     struct auth *a = data;
@@ -19,18 +40,37 @@ static int update(const char *ref, const char *status, void *data) {
     return 0;
 }
 int transfer(const char *root, const char *ca, const char *url, const char *user,
-             const char *token, char *refspec, int push) {
+             const char *token, char *refspec, int push, const char *job, int depth) {
     git_repository *repo = NULL;
     git_remote *remote = NULL;
     git_strarray refs = {&refspec, 1};
-    struct auth a = { url, user, token, 0, 0 };
+    struct auth a = { .url=url, .user=user, .token=token, .last=-1 };
     int rc = -1;
     if (git_libgit2_init() < 0) return -1;
     // HarmonyOS presents the picker-authorized directory through a virtual
     // file owner. Only open the exact root validated by the native host.
     if (git_libgit2_opts(GIT_OPT_SET_OWNER_VALIDATION, 0) ||
-        git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL) ||
-        git_repository_open_ext(&repo, root, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL))
+        git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca, NULL)) goto done;
+    if (*job) {
+        if (snprintf(a.progress,sizeof(a.progress),"%s/percent",job)>=PATH_MAX ||
+            snprintf(a.cancel,sizeof(a.cancel),"%s/cancel",job)>=PATH_MAX) goto done;
+        git_clone_options opts = GIT_CLONE_OPTIONS_INIT;
+        opts.local = GIT_CLONE_NO_LOCAL;
+        if (*refspec) opts.checkout_branch = refspec;
+        opts.fetch_opts.depth = depth;
+        opts.fetch_opts.follow_redirects = GIT_REMOTE_REDIRECT_NONE;
+        opts.fetch_opts.proxy_opts.type = GIT_PROXY_AUTO;
+        opts.fetch_opts.callbacks.credentials = credentials;
+        opts.fetch_opts.callbacks.transfer_progress = receive;
+        opts.fetch_opts.callbacks.payload = &a;
+        opts.checkout_opts.notify_flags = GIT_CHECKOUT_NOTIFY_ALL;
+        opts.checkout_opts.notify_cb = checkout;
+        opts.checkout_opts.notify_payload = &a;
+        if (report(&a,0)) {rc=-104;goto done;}
+        rc=git_clone(&repo,url,root,&opts);
+        goto result;
+    }
+    if (git_repository_open_ext(&repo, root, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL))
         goto done;
     git_remote_create_options create = GIT_REMOTE_CREATE_OPTIONS_INIT;
     create.repository = repo;
@@ -54,8 +94,10 @@ int transfer(const char *root, const char *ca, const char *url, const char *user
         opts.prune = GIT_FETCH_NO_PRUNE;
         rc = git_remote_fetch(remote, &refs, &opts, "Gitilla fetch");
     }
+result:
     if (rc && rc != -102 && (a.attempted || rc == GIT_EAUTH)) rc = -101;
     if (rc == GIT_ECERTIFICATE) rc = -103;
+    if (a.cancelled) rc=-104;
 done:
     git_remote_free(remote);
     git_repository_free(repo);

@@ -3,10 +3,15 @@ import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Credentials } from './Credentials';
 import entry from 'libentry.so';
 
-interface Workspace { paths: string[]; saved: boolean }
-interface Action { op: string; path?: string }
+interface Workspace { paths: string[]; saved: boolean; parent: string }
+interface Action {
+  op: string; path?: string; username?: string; url?: string; token?: string;
+  useSaved?: boolean; saveToken?: boolean; folder?: string
+}
+interface Reply { data?: string; error?: string; warning?: string }
 class Host {
   private context: common.UIAbilityContext;
   private prefs: preferences.Preferences;
@@ -15,6 +20,8 @@ class Host {
   private results: Map<number, string> = new Map();
   private pending: number = 0;
   private next: number = 0;
+  private parent: string = '';
+  private job: string = '';
   private choosing: boolean = false;
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -63,7 +70,7 @@ class Host {
           } catch {}
         }
       }
-      if (!paths.length) { return '{"error":"未发现仓库，请选择仓库根目录或它的上一级目录"}'; }
+      this.parent = paths.indexOf(root) === -1 ? root : '';
       if (!saved) {
         try {
           const policy: fileShare.PolicyInfo = { uri: uri, operationMode: this.access };
@@ -78,7 +85,7 @@ class Host {
         } catch {}
       }
       this.repositories = paths.sort();
-      const workspace: Workspace = { paths: this.repositories, saved: saved };
+      const workspace: Workspace = { paths: this.repositories, saved: saved, parent: this.parent };
       return JSON.stringify({ data: workspace });
     } finally { this.choosing = false; }
   }
@@ -86,9 +93,66 @@ class Host {
     const action = JSON.parse(body) as Action;
     const path = action.path || '';
     if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
-    if (this.choosing || this.repositories.indexOf(path) === -1) { return '{"error":"请先授权工作区"}'; }
-    const sync = ['fetch','pull','push'].indexOf(action.op) !== -1;
-    return await entry.request(path, sync ? 'network' : 'workspace', this.context.filesDir, body);
+    if (this.choosing) { return '{"error":"正在选择工作区"}'; }
+    if (action.op === 'clone_progress' || action.op === 'clone_cancel') {
+      if (!this.job) { return '{"data":0}'; }
+      if (action.op === 'clone_cancel') {
+        const stop = fs.openSync(this.job+'/cancel',fs.OpenMode.CREATE|fs.OpenMode.WRITE_ONLY);
+        fs.closeSync(stop);
+        return '{"data":true}';
+      }
+      try { return JSON.stringify({data:Number(fs.readTextSync(this.job+'/percent')) || 0}); }
+      catch { return '{"data":0}'; }
+    }
+    const url = action.url || '';
+    const user = action.username || '';
+    if (action.op === 'credential_status' || action.op === 'credential_forget') {
+      try {
+        if (action.op === 'credential_forget') {
+          await Credentials.forget(url,user);
+          return '{"data":false}';
+        }
+        return JSON.stringify({data:!!(await Credentials.read(url,user,true))});
+      } catch { return '{"error":"系统凭据不可用，请检查解锁状态"}'; }
+    }
+    const create = action.op === 'init' || action.op === 'clone';
+    if (create ? (!this.parent || path !== this.parent || !!this.job) : this.repositories.indexOf(path) === -1) {
+      return '{"error":"请先授权有效的工作区"}';
+    }
+    const sync = ['fetch','pull','push','clone'].indexOf(action.op) !== -1;
+    const job = create ? this.context.filesDir + '/git-job-' + Date.now().toString() : '';
+    if (create) { fs.mkdirSync(job); this.job = job; }
+    const save = sync && !!action.token && !!action.saveToken;
+    try {
+      if (sync && action.useSaved && !action.token) {
+        try { action.token = await Credentials.read(url,user,false); }
+        catch { return '{"error":"系统凭据读取失败，请解锁或手动输入令牌"}'; }
+        if (!action.token) { return '{"error":"未找到对应凭据，请重新输入令牌"}'; }
+      }
+      const mode = create ? 'create' : sync ? 'network' : 'workspace';
+      const raw: string = await entry.request(path,mode,job || this.context.filesDir,JSON.stringify(action));
+      if (!create && !save) { return raw; }
+      const result = JSON.parse(raw) as Reply;
+      if (result.error) { return raw; }
+      if (create) {
+        if (!result.data || result.data !== action.folder || result.data.includes('/')) { return '{"error":"新目录校验失败"}'; }
+        const root = path + '/' + result.data;
+        this.repositories.push(root);
+        this.repositories.sort();
+        result.data = root;
+      }
+      if (save) {
+        try { await Credentials.save(url,user,action.token || ''); }
+        catch { result.warning = 'Git 操作已完成，令牌未能存入系统，请检查锁屏设置。'; }
+      }
+      return JSON.stringify(result);
+    } finally {
+      action.token = '';
+      if (create) {
+        this.job = '';
+        try { fs.rmdirSync(job); } catch {}
+      }
+    }
   }
   start(body: string): number {
     if (this.pending + this.results.size >= 12 || body.length > 65536) { return -1; }

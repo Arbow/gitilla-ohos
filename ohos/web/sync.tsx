@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useI18n } from "../../src/i18n";
 import { Icon } from "../../src/WorkspaceControls";
 import { invoke } from "./bridge";
-import { load } from "./accounts";
+import { useCredentials } from "./create";
 import { useGitPreferences } from "../../src/gitPreferences";
 
 type Mode = "merge" | "fetch" | "pull" | "push" | "branch" | "remote";
@@ -104,14 +104,13 @@ export function Sync({
   const [target, to] = useState("");
   const [name, rename] = useState("");
   const [address, edit] = useState("");
-  const [user, login] = useState(() => load("httpsUser"));
-  const password = useRef<HTMLInputElement>(null);
   const [error, warn] = useState("");
   const [track, bind] = useState(false);
   const [confirm, ask] = useState("");
   const { skipHooks } = useGitPreferences();
   const r = info?.remotes.find((v) => v.name === remote);
   const endpoint = mode === "push" ? r?.push : r?.url;
+  const auth = useCredentials(endpoint || "");
   const opTitle = {
     merge: "Merge",
     fetch: "Fetch",
@@ -164,8 +163,6 @@ export function Sync({
     ask("");
     try {
       const network = ["push", "fetch", "pull"].includes(op);
-      const token = network ? password.current?.value || "" : "";
-      if (password.current) password.current.value = "";
       await invoke(op, {
         path,
         remote: remote || name.trim(),
@@ -173,9 +170,7 @@ export function Sync({
         branch: op === "branch_create" ? name.trim() : op === "branch_switch" ? target : info.branch,
         target,
         id: op === "branch_create" ? prompt.id : undefined,
-        username: user,
-        token,
-        proxy: network ? load("proxy") : "",
+        ...(network ? auth.consume() : {}),
         track,
         skipHooks,
       });
@@ -327,19 +322,7 @@ export function Sync({
                       推送成功后设置为上游
                     </label>
                   )}
-                  <label>
-                    HTTPS 用户名（可选）
-                    <input value={user} autoComplete="off" onChange={(e) => login(e.target.value)} />
-                  </label>
-                  <label>
-                    访问令牌（公开读取可留空）
-                    <input
-                      ref={password}
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="仅用于本次请求"
-                    />
-                  </label>
+                  {auth.fields}
                   {confirm === "push" && (
                     <p>
                       确认把 {info.branch} 推送到 {remote}/{target}？不会强制覆盖。

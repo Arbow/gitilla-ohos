@@ -57,7 +57,7 @@ static std::string run(Job &job) {
   std::string output;
   char buf[32768];
   pollfd reader{fd[0], POLLIN, 0};
-  auto until = std::chrono::steady_clock::now() + std::chrono::seconds(job.args[1] == "network" ? 180 : 35);
+  auto until = std::chrono::steady_clock::now() + std::chrono::seconds(job.args[1] == "create" ? 1800 : job.args[1] == "network" ? 180 : 35);
   bool complete = false;
   while (output.size() < 24 * 1024 * 1024) {
     auto remain = std::chrono::duration_cast<std::chrono::milliseconds>(
