@@ -35,6 +35,7 @@
     "requestPermissions": [{"name":"ohos.permission.FILE_ACCESS_PERSIST"},{"name":"ohos.permission.INTERNET"}],
     "extractNativeLibs": true,
     "executableBinaryPaths": [
+      {"path": "libs/arm64-v8a/libshell.so"},
       {
         "path": "libs/arm64-v8a/libgit.so"
       },

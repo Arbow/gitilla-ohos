@@ -22,7 +22,9 @@ struct Job {
       body[i] = 0;
   }
 };
+std::string terminal(const std::array<std::string, 4> &args);
 static std::string run(Job &job) {
+  if (job.args[1].rfind("terminal_", 0) == 0) return terminal(job.args);
   constexpr char program[] = "/data/storage/el1/bundle/libs/arm64/libgraph.so";
   const char *argv[] = {program, job.args[0].c_str(), job.args[1].c_str(),
                         job.args[2].c_str(), nullptr};

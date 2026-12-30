@@ -91,6 +91,10 @@ const Host = Function(
   credentials,
   {
     async request(p, m, home, body) {
+      if (m.startsWith("terminal_")) {
+        mode = m;
+        return JSON.stringify({ data: true });
+      }
       const action = JSON.parse(body);
       used = action.token;
       if (fail) return JSON.stringify({ error: "denied" });
@@ -127,6 +131,11 @@ assert.equal((await call("boot")).data.saved, true);
 assert.equal(picks, 1);
 assert.equal(activation, 1);
 assert.ok((await call("changes", "/outside")).error);
+assert.ok((await call("terminal_open", "/outside")).error);
+assert.ok((await call("terminal_open", repo, { rows: -1, cols: "not-a-number" })).error);
+assert.ok((await call("terminal_write", repo, { id: -1 })).error);
+assert.ok((await call("terminal_open", repo, { cols: 100, rows: 40 })).data);
+assert.equal(mode, "terminal_open 0 100 40");
 assert.equal((await call("changes", repo)).data.length, 147990);
 assert.equal(mode, "workspace");
 await call("stage", repo);

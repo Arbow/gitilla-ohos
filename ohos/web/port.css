@@ -554,14 +554,73 @@
   max-height: 90vh;
   overflow-y: auto;
 }
-.management { max-height: min(85vh, 680px); overflow: auto; }
-.management fieldset > div, .management details div { display: flex; gap: 6px; flex-wrap: wrap; }
-.management summary { cursor:pointer; color:var(--accent); }
-.management input,.management select { min-width: 0; max-width:100%; }
-.management p { white-space:pre-wrap; }
-.management .preferred button { border-color:var(--accent); }
-.composer .amend { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
-.composer .amend input { width:auto; margin:0; }
-.diff-pane { flex:none; min-height:150px; height:45%; }
-.diff-pane > .diff-panel { flex:1; }
-.diff-pane.expanded { position:fixed; inset:0; z-index:50; height:100%; }
+.management {
+  max-height: min(85vh, 680px);
+  overflow: auto;
+}
+.management fieldset > div,
+.management details div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.management summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.management input,
+.management select {
+  min-width: 0;
+  max-width: 100%;
+}
+.management p {
+  white-space: pre-wrap;
+}
+.management .preferred button {
+  border-color: var(--accent);
+}
+.composer .amend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.composer .amend input {
+  width: auto;
+  margin: 0;
+}
+.diff-pane {
+  flex: none;
+  min-height: 150px;
+  height: 45%;
+}
+.diff-pane > .diff-panel {
+  flex: 1;
+}
+.diff-pane.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  height: 100%;
+}
+.tab-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tab-workspace > .repository-tabs {
+  flex: none;
+  height: 38px;
+  padding: 4px 10px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+}
+.project[hidden] {
+  display: none;
+}
+.tab-workspace .terminal-session {
+  user-select: text;
+}

@@ -18,3 +18,4 @@ def elf(src,dest):
     patch('--set-rpath','$ORIGIN')
 elf('.work/git-source/git','libgit.so')
 elf('.work/hap-rust/release/graph','libgraph.so')
+elf(brew/'bin/bash','libshell.so')

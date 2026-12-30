@@ -10,6 +10,7 @@ const d = new JSDOM('<div id="root"></div>', {
   pretendToBeVisual: true,
 });
 const w = d.window;
+w.HTMLCanvasElement.prototype.getContext = () => null;
 w.ResizeObserver = class {
   observe() {}
   disconnect() {}
@@ -23,6 +24,9 @@ w.TextDecoder = TextDecoder;
 const results = new Map();
 let id = 1;
 const repo = fs.mkdtempSync(path.join(require("os").tmpdir(), "gitilla-check-"));
+const other = fs.mkdtempSync(path.join(require("os").tmpdir(), "gitilla-other-"));
+cp.execFileSync("git", ["-C", other, "init", "-qb", "main"]);
+w.localStorage.setItem("last", repo);
 const git = (...args) => cp.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -40,12 +44,12 @@ w.graphHost = {
     const req = JSON.parse(s),
       k = id++;
     if (req.op === "boot") {
-      results.set(k, JSON.stringify({ data: { paths: [repo], saved: true } }));
+      results.set(k, JSON.stringify({ data: { paths: [repo, other], saved: true } }));
       return k;
     }
     const proc = cp.execFile(
       "core/target/release/graph",
-      [repo, "workspace", process.cwd()],
+      [req.path === other ? other : repo, "workspace", process.cwd()],
       (err, out) => {
         if (err) throw err;
         results.set(k, out);
@@ -177,11 +181,30 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   assert.equal(w.document.querySelector(".composer input").value, "First");
   (await wait(".composer .amend input")).click();
   console.log("PASS: branch, tag, stash menus, create tag, amend preview");
+  (await wait('[aria-label="命令面板"]')).click();
+  const palette = await wait(".command-palette");
+  assert(palette.textContent.includes("Fetch"));
+  palette.dispatchEvent(new w.Event("close"));
+  await pause();
+  type(await wait(".composer input"), "keep draft");
+  const buttons = w.document.querySelectorAll(".repo-list button");
+  buttons[1].click();
+  await pause();
+  assert.equal(w.document.querySelectorAll(".repository-tab").length, 2);
+  assert.equal(w.document.querySelector(".project:not([hidden]) .composer input").value, "");
+  w.document.querySelector(".repository-tab").click();
+  await pause();
+  assert.equal(w.document.querySelector(".project:not([hidden]) .composer input").value, "keep draft");
+  w.document.querySelectorAll(".close-repository-tab")[1].click();
+  await pause();
+  assert.equal(w.document.querySelectorAll(".repository-tab").length, 1);
+  console.log("PASS: command palette, independent tabs, draft preservation and close");
   console.log("PASS: remote configuration, push confirmation and transient credential");
   console.log(
     "PASS: original settings, account editor, selector, commit identity, repository menu and branch switch",
   );
 })().finally(() => {
   w.close();
+  fs.rmSync(other, { recursive: true, force: true });
   fs.rmSync(repo, { recursive: true, force: true });
 });

@@ -1,3 +1,6 @@
+import CommandPalette, { type Command, paletteEvent } from "../../src/CommandPalette";
+import RepositoryTabs, { type TabStatus } from "../../src/RepositoryTabs";
+import TerminalPanel from "../../src/TerminalPanel";
 import useCommitOperation from "../../src/CommitOperationControls";
 import Toasts from "../../src/Toasts";
 import { ResetDialog } from "./reset";
@@ -7,7 +10,7 @@ import { RepositoryLayoutProvider } from "../../src/LayoutPreferences";
 import { Manage, type Operation } from "./actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import HistoryGraph, { type History,type GitRef } from "../../src/HistoryGraph";
+import HistoryGraph, { type History, type GitRef } from "../../src/HistoryGraph";
 import { I18nProvider } from "../../src/i18n";
 import { Icon } from "../../src/WorkspaceControls";
 import { useSettings, remember, load } from "./accounts";
@@ -15,7 +18,7 @@ import { useGitPreferences } from "../../src/gitPreferences";
 import "../../src/RepositoryWorkspace.css";
 import { Actions, type Prompt, Sync } from "./sync";
 import { canFastForward, readGraphVisibility } from "../../src/graph";
-import {Menu} from "./bridge";
+import { Menu } from "./bridge";
 import { toWindowPoint } from "../../src/zoom";
 import { invoke } from "./bridge";
 import { Create } from "./create";
@@ -31,19 +34,33 @@ const basename = (path: string) => path.split("/").pop();
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
+type TabInfo = TabStatus & { branch: string | null; draft: boolean; live: number };
 function Repo({
+  active,
+  report,
   path,
   lock,
   started,
   settings,
   browse,
 }: {
+  active: boolean;
+  report: (path: string, v: TabInfo) => void;
   settings: ReturnType<typeof useSettings>;
   browse: () => void;
   path: string;
   lock: (v: boolean) => void;
   started: number;
 }) {
+  const terminalCommands = useRef<Command[]>([]);
+  const [tool, showTool] = useState<"terminal" | "activity">();
+  const [view, setView] = useState<"terminal" | "activity">("terminal");
+  const [terminalDraft, prepare] = useState("");
+  const [live, setLive] = useState(0);
+  function show(which: "terminal" | "activity") {
+    setView(which);
+    showTool(which);
+  }
   const [graph, setGraph] = useState<History>();
   const [visibility, setVisibility] = useState(() => readGraphVisibility(null));
   const [changes, setChanges] = useState<Changes>();
@@ -250,7 +267,10 @@ function Repo({
     onRefresh: refresh,
     onWorktree: () => changeSelection(""),
     reveal: changeSelection,
-    runTest: () => setError("终端尚未接入"),
+    runTest: (command) => {
+      prepare(command);
+      show("terminal");
+    },
     commitOptions: { author, email, skipHooks },
     undoEnabled: false,
   });
@@ -261,17 +281,116 @@ function Repo({
       ref: "refs/" + (x.kind === "local" ? "heads/" : "remotes/") + x.name,
       remote: x.kind === "remote",
     }));
+  useEffect(() => {
+    report(path, {
+      changes: changed,
+      branch: branch || null,
+      operation: seq.kind,
+      conflicts: changes?.conflicts.length || 0,
+      draft: !!(summary || description || amend),
+      live,
+    });
+  }, [
+    report,
+    path,
+    changed,
+    branch,
+    seq.kind,
+    changes?.conflicts.length,
+    summary,
+    description,
+    amend,
+    live,
+  ]);
+  const lastActive = useRef(active);
+  useEffect(() => {
+    if (active && !lastActive.current) refresh();
+    lastActive.current = active;
+  }, [active]);
+  useEffect(() => {
+    if (!active) return;
+    const keys = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.code !== "Backquote") return;
+      e.preventDefault();
+      if (tool === "terminal") showTool(undefined);
+      else show("terminal");
+    };
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  }, [active, tool]);
   const mergeDisabled = seq.disabled || !branch || !sources.length;
-  function mergeItems(ref:GitRef){
-    const source="refs/"+(ref.kind==="local"?"heads/":"remotes/")+ref.name;
-    const enabled=!mergeDisabled&&sources.some(x=>x.ref===source);
-    const item=(mode:"fast-forward"|"no-ff",label:string)=>({id:mode+source,text:label+" · "+ref.name+" → "+branch,enabled,action:()=>seq.merge(source,mode,head,branch||null)});
-    return [...(canFastForward(graph?.commits||[],head,ref.target)?[item("fast-forward","快进")]:[]),item("no-ff","创建合并提交")]
+  function mergeItems(ref: GitRef) {
+    const source = "refs/" + (ref.kind === "local" ? "heads/" : "remotes/") + ref.name;
+    const enabled = !mergeDisabled && sources.some((x) => x.ref === source);
+    const item = (mode: "fast-forward" | "no-ff", label: string) => ({
+      id: mode + source,
+      text: label + " · " + ref.name + " → " + branch,
+      enabled,
+      action: () => seq.merge(source, mode, head, branch || null),
+    });
+    return [
+      ...(canFastForward(graph?.commits || [], head, ref.target) ? [item("fast-forward", "快进")] : []),
+      item("no-ff", "创建合并提交"),
+    ];
   }
   const merge = (source: string | null) =>
     seq.openMerge(sources, source, head, branch || null, changed > 0);
+  const searchCommands = useCallback(
+    async (query: string) => {
+      const rows = await invoke<History["commits"]>("repository_search_commits", { path, query });
+      return rows
+        .slice(0, 200)
+        .map((c) => ({
+          id: "commit-" + c.id,
+          label: c.subject,
+          kind: "commit" as const,
+          detail: c.id.slice(0, 10),
+          run: () => changeSelection(c.id),
+        }));
+    },
+    [path, id],
+  );
+  function commands(): Command[] {
+    return [
+      ...(["branch", "remote", "fetch", "pull", "push"] as const).map((mode) => ({
+        id: mode,
+        label: { branch: "Create branch", remote: "Remotes", fetch: "Fetch", pull: "Pull", push: "Push" }[
+          mode
+        ],
+        run: () => ask({ mode }),
+      })),
+      ...(["branches", "stash", "tags"] as const).map((mode) => ({
+        id: mode,
+        label: { branches: "Branches", stash: "Stash", tags: "Tags" }[mode],
+        run: () => manage({ mode }),
+      })),
+      { id: "settings", label: "Settings · 设置", run: () => settings.open("general") },
+      { id: "refresh", label: "Refresh · 刷新仓库", run: refresh },
+      { id: "worktree", label: "Working tree · 工作区", run: () => changeSelection("") },
+      { id: "merge", label: "Merge", disabled: mergeDisabled, run: () => merge(null) },
+      { id: "bisect", label: "Bisect", disabled: seq.toolsLocked, run: () => seq.openBisect() },
+      { id: "terminal", label: "Terminal · 终端", run: () => show("terminal") },
+      { id: "activity", label: "Activity · 活动日志", run: () => show("activity") },
+      ...terminalCommands.current,
+      ...sources.map((x) => ({
+        id: x.ref,
+        label: x.name,
+        detail: x.remote ? "检出并跟踪" : "切换分支",
+        kind: "branch" as const,
+        run: () =>
+          x.remote ? manage({ mode: "branches", name: x.name }) : ask({ mode: "branch", name: x.name }),
+      })),
+    ];
+  }
   return (
-    <div className="project">
+    <div className="project workspace-root" hidden={!active}>
+      <CommandPalette
+        active={active && !busy}
+        commands={commands}
+        context={{ repository: basename(path) || path, branch: branch || "HEAD" }}
+        searchCommits={searchCommands}
+        onFilterCommits={(query, advanced) => setSearch({ query, advanced, id: Date.now() })}
+      />
       <div className={"repo-bar" + (settings.panel.singleRowHeader ? "" : " multiline")}>
         <strong title={ms ? "提交图 " + ms + " ms" : path}>{basename(path)}</strong>
         <button className="branch" disabled={busy} onClick={() => ask({ mode: "branch" })}>
@@ -296,8 +415,16 @@ function Repo({
           <Icon name="layers" size={14} />
           工作区 <small>{changes ? changed : "…"}</small>
         </button>
-        {settings.selector}
+        <button
+          aria-label="命令面板"
+          title="命令面板 · Ctrl+P"
+          onClick={() => window.dispatchEvent(new CustomEvent(paletteEvent))}
+        >
+          <Icon name="keyboard" />
+        </button>
+        {active && settings.selector}
         <Actions
+          tools={show}
           merge={mergeDisabled ? undefined : () => merge(null)}
           bisect={busy || seq.toolsLocked ? undefined : () => seq.openBisect()}
           manage={(mode) => manage({ mode, id: mode === "tags" ? id : undefined })}
@@ -385,6 +512,7 @@ function Repo({
       <div className="split">
         <div className="graph-wrap">
           <HistoryGraph
+            active={active}
             repositoryPath={path}
             refreshRevision={revision}
             onRefresh={refresh}
@@ -406,7 +534,10 @@ function Repo({
             onRebase={(onto, interactive) => void seq.openRebase(onto, interactive, head, branch || null)}
             onDrop={(ids, onto) => void seq.openRebase(onto, true, head, branch || null, ids)}
             mergeItems={mergeItems}
-            onMerge={(ref,x,y)=>{const [left,top]=toWindowPoint(x,y);void Menu.new({items:mergeItems(ref)}).then(menu=>menu.popup({x:left,y:top}))}}
+            onMerge={(ref, x, y) => {
+              const [left, top] = toWindowPoint(x, y);
+              void Menu.new({ items: mergeItems(ref) }).then((menu) => menu.popup({ x: left, y: top }));
+            }}
             mergeDisabled={mergeDisabled}
             onReset={(id, mode) => {
               if (head && branch) resetTo({ id, mode, head, branch });
@@ -501,6 +632,7 @@ function Repo({
         <RepositoryLayoutProvider repositoryPath={path}>
           <div className={"diff-pane" + (maximized ? " expanded" : "")}>
             <DiffPanel
+              active={active}
               key={id + "|" + file.group + "|" + file.file}
               repositoryPath={path}
               selection={{
@@ -551,18 +683,95 @@ function Repo({
           </div>
         </RepositoryLayoutProvider>
       )}
+      <TerminalPanel
+        draft={terminalDraft}
+        onDraftUsed={() => prepare("")}
+        path={path}
+        active={active}
+        visible={!!tool}
+        view={view}
+        onViewChange={show}
+        onHide={() => showTool(undefined)}
+        onRefresh={refresh}
+        refreshRevision={revision}
+        busy={busy}
+        onCommandsChange={(v) => {
+          terminalCommands.current = v;
+        }}
+        onLiveCount={setLive}
+      />
     </div>
   );
 }
+
 function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
-  const [target, setTarget] = useState({ path: "", started: 0 });
+  const [path, selectPath] = useState("");
+  const [paths, setPaths] = useState<string[]>([]);
+  const [mounted, mount] = useState<Record<string, number>>({});
+  const [status, setStatus] = useState<Record<string, TabInfo>>({});
+  const report = useCallback((p: string, v: TabInfo) => setStatus((prev) => ({ ...prev, [p]: v })), []);
+  const [confirm, askClose] = useState<{ name: string; run: () => void }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (confirm) dialog.current?.showModal();
+  }, [confirm]);
+  const guard = (subset: string[], name: string, run: () => void) => {
+    if (subset.some((p) => status[p]?.draft || status[p]?.live)) askClose({ name, run });
+    else run();
+  };
+  function setTabs(list: string[], current: string) {
+    setPaths(list);
+    selectPath(current);
+    remember("last", current);
+    remember("open-tabs", JSON.stringify(list));
+    const now = performance.now();
+    mount((prev) =>
+      Object.fromEntries(list.filter((x) => x === current || x in prev).map((x) => [x, prev[x] || now])),
+    );
+  }
+  function closeTab(which: string) {
+    if (locked || pending) return;
+    const i = paths.indexOf(which);
+    const remaining = paths.filter((x) => x !== which);
+    guard([which], basename(which) || which, () => {
+      setTabs(remaining, path !== which ? path : remaining[i] || remaining[i - 1] || "");
+      setStatus((prev) => {
+        const copy = { ...prev };
+        delete copy[which];
+        return copy;
+      });
+    });
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        !e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        locked ||
+        pending ||
+        !path ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (e.code === "Tab") {
+        e.preventDefault();
+        void activate(paths[(paths.indexOf(path) + (e.shiftKey ? -1 : 1) + paths.length) % paths.length]);
+      }
+      if (e.code === "KeyW") {
+        e.preventDefault();
+        closeTab(path);
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  });
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [locked, lock] = useState(false);
   const [pending, setPending] = useState(true);
 
-  const { path } = target;
   const settings = useSettings(path, locked);
   const [create, start] = useState<"init" | "clone">();
   useEffect(() => {
@@ -571,10 +780,13 @@ function App() {
     return () => window.removeEventListener("credential-warning", alert);
   }, []);
   async function activate(next: string) {
-    remember("last", next);
-    setTarget({ path: next, started: performance.now() });
+    if (!locked && !pending) setTabs(paths.includes(next) ? paths : [...paths, next], next);
   }
-  async function browse(op: string) {
+  function browse(op: string) {
+    if (op === "boot") return chooseWorkspace(op);
+    guard(paths, "当前工作区", () => void chooseWorkspace(op));
+  }
+  async function chooseWorkspace(op: string) {
     setPending(true);
     setError("");
     try {
@@ -588,7 +800,14 @@ function App() {
         : selection.paths.length === 1
           ? selection.paths[0]
           : "";
-      setTarget({ path: next, started: performance.now() });
+      let saved: string[] = [];
+      try {
+        const value = JSON.parse(load("open-tabs"));
+        if (Array.isArray(value))
+          saved = Array.from(new Set(value.filter((x) => selection.paths.includes(x))));
+      } catch {}
+      const selected = next || saved[0] || "";
+      setTabs(selected && !saved.includes(selected) ? [...saved, selected] : saved, selected);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -602,6 +821,26 @@ function App() {
   return (
     <>
       {settings.dialog}
+      {confirm && (
+        <dialog className="sync-dialog" ref={dialog} onCancel={() => askClose(undefined)}>
+          <header>
+            <strong>关闭 {confirm.name}</strong>
+          </header>
+          <p>继续会关闭相关终端并清除未提交的说明草稿。文件改动会保留。</p>
+          <footer>
+            <button onClick={() => askClose(undefined)}>取消</button>
+            <button
+              className="primary"
+              onClick={() => {
+                askClose(undefined);
+                confirm.run();
+              }}
+            >
+              继续
+            </button>
+          </footer>
+        </dialog>
+      )}
       {create && workspace?.parent && (
         <Create
           parent={workspace.parent}
@@ -708,41 +947,71 @@ function App() {
             </div>
           )}
         </aside>
-        {path ? (
-          <Repo
-            key={path + ":" + target.started}
-            path={path}
-            lock={lock}
-            started={target.started}
-            settings={settings}
-            browse={() => browse("choose")}
-          />
-        ) : (
-          <div className="welcome">
-            <img src="icon.svg" />
-            <h1>
-              {pending
-                ? "请选择工作区"
-                : workspace
+        <main className="tab-workspace has-repository">
+          {paths.length > 0 && (
+            <RepositoryTabs
+              tabs={paths.map((p) => ({
+                repository: {
+                  name: basename(p) || p,
+                  path: p,
+                  head: null,
+                  branch: status[p]?.branch || null,
+                  gitDir: p + "/.git",
+                  bare: false,
+                },
+                revision: 0,
+              }))}
+              activePath={path}
+              showOpen={false}
+              busy={locked || pending}
+              busyPaths={new Set()}
+              status={status}
+              onSelect={activate}
+              onClose={closeTab}
+            />
+          )}
+          {paths
+            .filter((p) => p in mounted)
+            .map((p) => (
+              <RepositoryLayoutProvider key={p} repositoryPath={p}>
+                <Repo
+                  active={p === path}
+                  report={report}
+                  path={p}
+                  lock={lock}
+                  started={mounted[p]}
+                  settings={settings}
+                  browse={() => browse("choose")}
+                />
+              </RepositoryLayoutProvider>
+            ))}
+          {!path && (
+            <div className="welcome">
+              <img src="icon.svg" />
+              <h1>
+                {pending
+                  ? "请选择工作区"
+                  : workspace
+                    ? workspace.paths.length
+                      ? "选择一个本地仓库"
+                      : "新建或克隆仓库"
+                    : "打开你的 Git 仓库"}
+              </h1>
+              <p>
+                {workspace
                   ? workspace.paths.length
-                    ? "选择一个本地仓库"
-                    : "新建或克隆仓库"
-                  : "打开你的 Git 仓库"}
-            </h1>
-            <p>
-              {workspace
-                ? workspace.paths.length
-                  ? "从左侧选择仓库，查看提交图和文件差异。"
-                  : "当前工作区没有仓库，可以从左侧克隆或新建。"
-                : "选择仓库或包含多个仓库的文件夹。确认后会在本机记住目录读写授权。"}
-            </p>
-            {!pending && !workspace && (
-              <button className="primary" onClick={() => browse("choose")}>
-                选择文件夹
-              </button>
-            )}
-          </div>
-        )}
+                    ? "从左侧选择仓库，查看提交图和文件差异。"
+                    : "当前工作区没有仓库，可以从左侧克隆或新建。"
+                  : "选择仓库或包含多个仓库的文件夹。确认后会在本机记住目录读写授权。"}
+              </p>
+              {!pending && !workspace && (
+                <button className="primary" onClick={() => browse("choose")}>
+                  选择文件夹
+                </button>
+              )}
+            </div>
+          )}
+        </main>
       </div>
     </>
   );

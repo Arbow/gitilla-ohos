@@ -8,6 +8,7 @@ import entry from 'libentry.so';
 
 interface Workspace { paths: string[]; saved: boolean; parent: string }
 interface Action {
+  id?: number; cols?: number; rows?: number; data?: string;
   op: string; path?: string; username?: string; url?: string; token?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
 }
@@ -84,6 +85,10 @@ class Host {
           }
         } catch {}
       }
+      // Close any live shells that are leaving the authorized workspace.
+      if (this.repositories.some((previous: string) => paths.indexOf(previous) === -1)) {
+        await entry.request('', 'terminal_shutdown 0 80 24', '', '');
+      }
       this.repositories = paths.sort();
       const workspace: Workspace = { paths: this.repositories, saved: saved, parent: this.parent };
       return JSON.stringify({ data: workspace });
@@ -93,7 +98,7 @@ class Host {
     const action = JSON.parse(body) as Action;
     const path = action.path || '';
     if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
-    if (this.choosing) { return '{"error":"正在选择工作区"}'; }
+    if (this.choosing && action.op !== 'terminal_read' && action.op !== 'terminal_close') { return '{"error":"正在选择工作区"}'; }
     if (action.op === 'clone_progress' || action.op === 'clone_cancel') {
       if (!this.job) { return '{"data":0}'; }
       if (action.op === 'clone_cancel') {
@@ -118,6 +123,17 @@ class Host {
     const create = action.op === 'init' || action.op === 'clone';
     if (create ? (!this.parent || path !== this.parent || !!this.job) : this.repositories.indexOf(path) === -1) {
       return '{"error":"请先授权有效的工作区"}';
+    }
+    if (['terminal_open','terminal_read','terminal_write','terminal_resize','terminal_close'].indexOf(action.op) !== -1) {
+      const id = action.id || 0;
+      const cols = action.cols || 80;
+      const rows = action.rows || 24;
+      if (!Number.isSafeInteger(id) || !Number.isSafeInteger(cols) || !Number.isSafeInteger(rows) ||
+        (action.op !== 'terminal_open' && id < 1)) { return '{"error":"无效终端请求"}'; }
+      const home = this.context.filesDir + '/shell';
+      if (action.op === 'terminal_open' && !fs.accessSync(home)) { fs.mkdirSync(home, true); }
+      return await entry.request(path, action.op + ' ' + id + ' ' + cols + ' ' + rows, home,
+        action.op === 'terminal_write' ? action.data || '' : '');
     }
     const sync = ['fetch','pull','push','clone','tag_push','tag_remote_delete','remote_branch_delete'].indexOf(action.op) !== -1;
     const job = create ? this.context.filesDir + '/git-job-' + Date.now().toString() : '';
@@ -181,6 +197,9 @@ class Host {
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: Host = new Host(getContext(this) as common.UIAbilityContext);
+  aboutToDisappear(): void {
+    entry.request('', 'terminal_shutdown 0 80 24', '', '').catch(() => {});
+  }
   build() {
     Column() {
     Web({ src: $rawfile('index.html'), controller: this.controller })

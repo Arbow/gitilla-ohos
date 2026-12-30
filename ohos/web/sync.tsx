@@ -14,6 +14,7 @@ export function Actions({
   path,
   id,
   ask,
+  tools,
   merge,
   bisect,
   manage,
@@ -23,6 +24,7 @@ export function Actions({
   path: string;
   id: string;
   ask: (p: Prompt) => void;
+  tools: (view: "activity" | "terminal") => void;
   merge?: () => void;
   bisect?: () => void;
   manage: (mode: "branches" | "tags" | "stash") => void;
@@ -73,10 +75,10 @@ export function Actions({
         {item("git-branch", "Branches", () => manage("branches"))}
         {item("tag", "Tags", () => manage("tags"))}
         {item("archive", "Stash", () => manage("stash"))}
-        {item("terminal", "Terminal")}
+        {item("terminal", "Terminal", () => tools("terminal"))}
         {item("git-branch", t("bisect.menu"), bisect)}
-        {item("list-filter", t("activity.show"))}
-        {item("terminal", t("repository.openInTerminal"))}
+        {item("list-filter", t("activity.show"), () => tools("activity"))}
+        {item("terminal", t("repository.openInTerminal"), () => tools("terminal"))}
         {item("square-arrow-out-up-right", t("repository.openInEditor"))}
         {item("settings-2", "Remotes", () => ask({ mode: "remote" }))}
         <section className="repository-menu-info" aria-label={t("repository.information")}>
