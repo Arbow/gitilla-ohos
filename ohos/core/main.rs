@@ -3,6 +3,13 @@
 #[path = "../../src-tauri/src/app_error.rs"]
 mod app_error;
 mod actions;
+#[path = "../../src-tauri/src/conflicts.rs"]
+mod conflicts;
+#[path = "../../src-tauri/src/file_history.rs"]
+mod file_history;
+#[path = "../../src-tauri/src/file_view.rs"]
+mod file_view;
+
 #[path = "../../src-tauri/src/activity.rs"]
 mod activity;
 #[path = "../../src-tauri/src/commit.rs"]
@@ -58,6 +65,15 @@ struct Request {
     proxy: String,
     limit: usize,
     show_tags: bool,
+    index: usize,
+    selected_lines: Option<Vec<usize>>,
+    expected_patch: String,
+    ignore_whitespace: bool,
+    allow_large: bool,
+    action: String,
+    choice: String,
+    content: String,
+    expected: Option<conflicts::ConflictFile>,
     show_stashes: bool,
     hidden_branches: Vec<String>,
     reveal: Option<String>,
@@ -107,11 +123,54 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
             Ok(json!(commit_details::read_commit_details(path, &r.id)?))
         }
         "diff" if !r.id.is_empty() => Ok(json!(commit_details::read_commit_diff_options(
-            path, &r.id, &r.file, false, false
+            path,
+            &r.id,
+            &r.file,
+            r.ignore_whitespace,
+            r.allow_large
         )?)),
         "diff" => Ok(json!(diff::read_diff_options(
-            path, &r.file, &r.group, false, false
+            path,
+            &r.file,
+            &r.group,
+            r.ignore_whitespace,
+            r.allow_large
         )?)),
+        "repository_hunk" if writable => {
+            hunks::update_hunk_lines(
+                path,
+                &r.file,
+                &r.group,
+                r.index,
+                &r.expected_patch,
+                &r.action,
+                r.selected_lines.as_deref(),
+            )?;
+            Ok(json!(true))
+        }
+        "repository_conflict" => Ok(json!(conflicts::read_conflict(path, &r.file)?)),
+        "repository_resolve_conflict" if writable => {
+            conflicts::resolve_conflict(
+                path,
+                r.expected.as_ref().ok_or("缺少冲突快照")?,
+                &r.choice,
+                &r.content,
+            )?;
+            stash::finish_pending_pop(path)?;
+            Ok(json!(true))
+        }
+        "repository_file_content" => Ok(json!(file_view::read_file_content(
+            path,
+            &r.file,
+            (!r.group.is_empty()).then_some(r.group.as_str()),
+            (!r.id.is_empty()).then_some(r.id.as_str())
+        )?)),
+        "repository_file_history" => Ok(json!(file_history::read_file_history(
+            path,
+            &r.file,
+            (!r.id.is_empty()).then_some(r.id.as_str())
+        )?)),
+        "repository_file_blame" => Ok(json!(file_history::read_file_blame(path, &r.file, &r.id)?)),
         "stage" | "unstage" if writable => {
             Ok(json!(staging::update_stage(path, Some(r.paths), &r.op)?))
         }
@@ -231,9 +290,13 @@ fn main() {
         }
         let mut body = Vec::new();
         std::io::stdin()
-            .take(131072)
+            .take(24 * 1024 * 1024 + 1)
             .read_to_end(&mut body)
             .map_err(|e| e.to_string())?;
+        if body.len() > 24 * 1024 * 1024 {
+            body.fill(0);
+            return Err("请求超过 24 MiB".into());
+        }
         let parsed = serde_json::from_slice(&body);
         body.fill(0);
         let request: Request = parsed.map_err(|_| "无效请求")?;
@@ -251,6 +314,8 @@ fn main() {
                         | "restore"
                         | "ignore"
                         | "untrack"
+                        | "repository_hunk"
+                        | "repository_resolve_conflict"
                         | "stage"
                         | "unstage"
                         | "commit"

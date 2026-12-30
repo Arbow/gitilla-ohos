@@ -102,7 +102,7 @@ static napi_value request(napi_env env, napi_callback_info info) {
     size_t len = 0;
     if (count != 4 ||
         napi_get_value_string_utf8(env, args[i], nullptr, 0, &len) != napi_ok ||
-        len > 131072) {
+        len > (i == 3 ? 24 * 1024 * 1024 : 131072)) {
       napi_throw_error(env, nullptr, "Invalid request");
       return nullptr;
     }

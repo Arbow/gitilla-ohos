@@ -20,8 +20,9 @@ with zipfile.ZipFile(hap) as z:
  assert 'libs/arm64-v8a/git' not in z.namelist()
  for lib in ('git2','crypto','ssl','ssh2','llhttp'):
   assert z.read('libs/arm64-v8a/lib'+lib+'.so')[:4]==b'\x7fELF'
- for f in Path(os.environ['APP']).iterdir():
-  assert z.read('resources/rawfile/'+f.name)==f.read_bytes(),f.name
+ for f in Path(os.environ['APP']).rglob('*'):
+  if not f.is_file(): continue
+  assert z.read('resources/rawfile/'+f.relative_to(os.environ['APP']).as_posix())==f.read_bytes(),f.name
  icon='resources/base/media/gitilla_harmony.png'
  assert z.read(icon)==Path('harmony/AppScope/'+icon).read_bytes()
  assert b'gitilla_harmony.png' in z.read('resources.index')

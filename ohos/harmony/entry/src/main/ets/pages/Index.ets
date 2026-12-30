@@ -155,7 +155,7 @@ class Host {
     }
   }
   start(body: string): number {
-    if (this.pending + this.results.size >= 12 || body.length > 65536) { return -1; }
+    if (this.pending + this.results.size >= 12 || body.length > 24 * 1024 * 1024) { return -1; }
     const id = ++this.next;
     this.pending++;
     this.dispatch(body).then((result: string) => {

@@ -232,6 +232,11 @@ export function useSettings(path: string, locked: boolean) {
     warning,
     clear: () => warn(""),
     panel,
+    editor,
+    updateEditor: (v: typeof editor) => {
+      edit(v);
+      remember("editor", JSON.stringify(v));
+    },
     style: codeStyleProperties(editor),
     selector: (
       <GitAccountSelector

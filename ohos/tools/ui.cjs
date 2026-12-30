@@ -95,6 +95,13 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   assert(
     w.document.querySelector(".account-selector-identity").textContent.includes("test@example.invalid"),
   );
+  (await wait(".file-row .file-name")).click();
+  const hunk=await wait(".diff-panel .stage-hunk");
+  assert(!hunk.disabled);
+  assert(w.document.querySelector(".diff-whitespace"));
+  (await wait(".diff-panel .close-diff")).click();
+  await pause();
+  console.log("PASS: original diff panel with hunk controls");
   (await wait(".file-row button:last-child")).click();
   type(await wait(".composer input"), "First");
   for (let i = 0; i < 40 && w.document.querySelector(".composer .primary").disabled; i++) await pause();

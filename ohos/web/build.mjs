@@ -19,7 +19,7 @@ await build({
           return source.replace('import icons from "./assets/icons.svg";', 'const icons = "";');
       },
       resolveId(id, from) {
-        if (!from?.endsWith("/HistoryGraph.tsx")) {
+        if (!from || !/\/(HistoryGraph|DiffPanel|ConflictResolution|FileHistoryPanel)\.tsx$/.test(from)) {
           if (id === "@tauri-apps/api/core" && from?.includes("/src/")) return resolve("web/desktop.ts");
           return;
         }

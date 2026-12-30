@@ -1,3 +1,6 @@
+import DiffPanel from "../../src/DiffPanel";
+import type { DiffMode } from "../../src/diff";
+import { RepositoryLayoutProvider } from "../../src/LayoutPreferences";
 import { Manage, type Operation } from "./actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,36 +21,10 @@ import "./port.css";
 type FileRow = { path: string; status: string };
 type Changes = { staged: FileRow[]; unstaged: FileRow[]; conflicts: FileRow[] };
 type Details = { files: FileRow[]; subject: string; message: string; author: string; timestamp: number };
-type Diff = { patch: string; binary: boolean; truncated: boolean; message?: string };
 type Workspace = { parent?: string; paths: string[]; saved: boolean };
 const basename = (path: string) => path.split("/").pop();
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
-}
-function Patch({ diff }: { diff: Diff }) {
-  if (!diff.patch)
-    return <div className="empty">{diff.binary ? "二进制文件" : diff.message || "没有文本差异"}</div>;
-  return (
-    <pre className="patch">
-      {diff.truncated && <b>差异过大，仅显示部分内容</b>}
-      {diff.patch.split("\n").map((line, i) => (
-        <span
-          key={i}
-          className={
-            line.startsWith("+")
-              ? "added"
-              : line.startsWith("-")
-                ? "removed"
-                : line.startsWith("@@")
-                  ? "hunk"
-                  : ""
-          }
-        >
-          {line || " "}
-        </span>
-      ))}
-    </pre>
-  );
 }
 function Repo({
   path,
@@ -109,7 +86,12 @@ function Repo({
   const { skipHooks } = useGitPreferences();
   const [search, setSearch] = useState<{ query: string; advanced: boolean; id: number }>();
   const [file, chooseFile] = useState<{ file: string; group: string }>();
-  const [diff, setDiff] = useState<Diff>();
+  const diffLock = useRef(false);
+  const [maximized, maximize] = useState(false);
+  const [diffMode, setDiffMode] = useState<DiffMode>(() =>
+    load("diffMode") === "split" ? "split" : load("diffMode") === "inline" ? "inline" : "hunk",
+  );
+  const [ignoreWS, ignore] = useState(() => load("ignoreWhitespace") === "true");
   const [ms, setMs] = useState(0);
   const [notice, setNotice] = useState("");
   const loaded = useRef(false);
@@ -172,21 +154,6 @@ function Repo({
       clearTimeout(timer);
     };
   }, [path, id]);
-  useEffect(() => {
-    setDiff(undefined);
-    if (!file) return;
-    let active = true;
-    invoke<Diff>("diff", { path, id, ...file })
-      .then((r) => {
-        if (active) setDiff(r);
-      })
-      .catch((e) => {
-        if (active) setError(errorText(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [file, path, id, revision]);
   async function write(op: string, paths?: string[]) {
     if (busy) return;
     setBusy(true);
@@ -461,13 +428,58 @@ function Repo({
         </aside>
       </div>
       {file && (
-        <div className="diff-pane">
-          <div className="panel-title">
-            <strong>{file.file}</strong>
-            <button onClick={() => chooseFile(undefined)}>关闭差异</button>
+        <RepositoryLayoutProvider repositoryPath={path}>
+          <div className={"diff-pane" + (maximized ? " expanded" : "")}>
+            <DiffPanel
+              key={id + "|" + file.group + "|" + file.file}
+              repositoryPath={path}
+              selection={{
+                path: file.file,
+                group:
+                  file.group === "staged"
+                    ? "staged"
+                    : file.group === "conflicts"
+                      ? "conflicts"
+                      : "unstaged",
+              }}
+              commitId={id || undefined}
+              refreshRevision={revision}
+              operation={diffLock}
+              externalBusy={busy}
+              onBusyChange={hold}
+              onRefresh={refresh}
+              historyEnabled
+              head={graph?.refs.find((x) => x.current)?.target}
+              onSelectCommit={changeSelection}
+              mode={diffMode}
+              onModeChange={(v) => {
+                setDiffMode(v);
+                remember("diffMode", v);
+              }}
+              maximized={maximized}
+              onToggleMaximize={() => maximize(!maximized)}
+              onClose={() => {
+                maximize(false);
+                chooseFile(undefined);
+              }}
+              ignoreWhitespace={ignoreWS}
+              onIgnoreWhitespaceChange={(v) => {
+                ignore(v);
+                remember("ignoreWhitespace", String(v));
+              }}
+              editorPreferences={settings.editor}
+              onWordWrapChange={(wordWrap) => settings.updateEditor({ ...settings.editor, wordWrap })}
+              onSplitConnectorsChange={(splitConnectors) =>
+                settings.updateEditor({ ...settings.editor, splitConnectors })
+              }
+              onConflictResolved={() => {
+                chooseFile(undefined);
+                maximize(false);
+                refresh();
+              }}
+            />
           </div>
-          {diff ? <Patch diff={diff} /> : <div className="empty">正在读取差异…</div>}
-        </div>
+        </RepositoryLayoutProvider>
       )}
     </div>
   );

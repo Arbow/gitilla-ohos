@@ -1,6 +1,24 @@
 import { localizeMessage } from "../../src/i18n";
 declare const graphHost: { start(body: string): number; poll(id: number, offset: number): string };
 export async function invoke<T>(op: string, args: object = {}): Promise<T> {
+  // Translate the upstream diff panel's field names without widening the set
+  // of commands accepted by the native host.
+  if (
+    [
+      "repository_diff",
+      "repository_commit_diff",
+      "repository_hunk",
+      "repository_file_content",
+      "repository_file_history",
+      "repository_file_blame",
+      "repository_conflict",
+      "repository_resolve_conflict",
+    ].includes(op)
+  ) {
+    const { filePath, commitId, ...rest } = args as { filePath?: string; commitId?: string | null };
+    args = { ...rest, file: filePath, id: commitId || "" };
+    if (op === "repository_diff" || op === "repository_commit_diff") op = "diff";
+  }
   const id = graphHost.start(JSON.stringify({ ...args, op }));
   if (id < 0) throw new Error("请求繁忙，请稍后重试");
   let data = "";
