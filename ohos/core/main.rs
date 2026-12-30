@@ -94,6 +94,7 @@ struct Request {
     action: String,
     kind: String,
     ids: Vec<String>,
+    branches: Vec<actions::Selected>,
     mainline: Option<usize>,
     expected_head: String,
     expected_branch: String,
@@ -254,7 +255,9 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         }
         "repository_commit_operation" if r.action == "status" => sequence::run(path, r),
         _ if writable && sequence::WRITES.contains(&r.op.as_str()) => sequence::run(path, r),
-        "references" | "branch_loss" | "tag_details" | "head_message" => actions::run(path, &r),
+        "references" | "deletion_preview" | "branch_loss" | "tag_details" | "head_message" => {
+            actions::run(path, &r)
+        }
         _ if writable && actions::WRITES.contains(&r.op.as_str()) => actions::run(path, &r),
         "identity" | "sync_info" => sync::run(path, &r),
         _ if writable => sync::run(path, &r),

@@ -46,7 +46,39 @@ with tempfile.TemporaryDirectory() as d:
  op('branch_switch')
  assert op('branch_loss',branch='third',id=extra)=='1'
  op('branch_delete',branch='third',id=extra,confirm=True,fail=True)
- op('branch_delete',branch='third',id=extra,force=True,confirm=True)
+ git(a,'branch','also-third',extra)
+ picks=[dict(name=n,id=extra) for n in ['third','also-third']]
+ preview=op('deletion_preview',branches=picks)
+ assert preview['total']=='1' and all(x['onlyHere']==0 for x in preview['losses'])
+ assert op('deletion_preview',branches=picks[:1])['total']=='0'
+ op('deletion_preview',branches=[dict(name='main',id=head)],fail=True)
+ op('delete_locals',branches=picks,id=head,confirm=True,fail=True)
+ op('delete_locals',branches=picks,id=head,force=True,confirm=True,mode='read',fail=True)
+ git(a,'branch','-f','also-third',head)
+ op('delete_locals',branches=picks,id=head,force=True,confirm=True,fail=True)
+ assert git(a,'rev-parse','third')==extra
+ picks[1]['id']=head
+ loss=op('deletion_preview',branches=picks)
+ assert loss['losses'][0]['commits'][0]['subject']=='extra'
+ op('delete_locals',branches=picks,id=loss['head'],force=True,confirm=True)
+ assert git(a,'branch','--format=%(refname:short)')=='main'
+ git(a,'branch','occupied')
+ git(a,'switch','-q','occupied')
+ (a/'guard').write_text('tracked')
+ git(a,'add','guard')
+ git(a,'-c','user.name=Fixture','-c','user.email=qa@example.invalid','commit','-qm','next')
+ git(a,'switch','-q','main')
+ (a/'.git/info/exclude').write_text('guard\n')
+ (a/'guard').write_text('local ignored')
+ op('branch_switch',branch='occupied',fail=True)
+ assert (a/'guard').read_text()=='local ignored'
+ (a/'guard').unlink()
+ op('branch_switch',branch='occupied')
+ op('undo_commit',branch='occupied',id=git(a,'rev-parse','HEAD'),confirm=True)
+ assert git(a,'rev-parse','HEAD')==head and git(a,'diff','--cached','--name-only')=='guard'
+ git(a,'restore','--staged','guard')
+ (a/'guard').unlink()
+ op('branch_switch')
  op('remote_branch_delete',branch='second',id=head,confirm=True)
  assert not git(remote,'branch','--list','second')
  op('remote_rename',target='backup')

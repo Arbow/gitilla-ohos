@@ -18,6 +18,16 @@ export type Operation = {
   file?: string;
   action?: string;
 };
+type DeletionPreview = {
+  head: string;
+  total: string;
+  losses: Array<{
+    name: string;
+    merged: boolean;
+    onlyHere: number;
+    commits: Array<{ shortSha: string; subject: string }>;
+  }>;
+};
 type Ref = { kind: string; id: string; name: string; upstream: string };
 type Info = { branch: string; remotes: { name: string; push: string | null }[] };
 type Saved = { selector: string; id: string; message: string };
@@ -54,6 +64,21 @@ export function Manage({
     [error, warn] = useState(""),
     [details, show] = useState(""),
     [confirm, ask] = useState("");
+  const [marked, mark] = useState<string[]>([]);
+  const [preview, review] = useState<DeletionPreview>();
+  const [allowLoss, allow] = useState(false);
+  const localChoices = refs.filter((x) => x.kind === "heads" && x.name !== info?.branch);
+  const branches = localChoices
+    .filter((x) => marked.includes(x.name))
+    .map(({ name, id }) => ({ name, id }));
+  const force = !!preview?.losses.some((x) => !x.merged);
+  function chooseBranches(names: string[]) {
+    mark(names);
+    review(undefined);
+    allow(false);
+    ask("");
+    warn("");
+  }
   const [head, setHead] = useState(request.id || "");
   const targets = refs.filter((x) => (mode === "tags" ? x.kind === "tags" : x.kind !== "tags"));
   const ref = targets.find((x) => x.kind + "/" + x.name === selected);
@@ -63,6 +88,7 @@ export function Manage({
   const url = info?.remotes.find((x) => x.name === upstream)?.push || "";
   const auth = useCredentials(url);
   function select(x?: Ref) {
+    chooseBranches(x?.kind === "heads" ? [x.name] : []);
     pick(x ? x.kind + "/" + x.name : "");
     setTrack(x?.upstream || "");
     type(x?.kind === "remotes" ? x.name.slice(x.name.indexOf("/") + 1) : "");
@@ -126,12 +152,13 @@ export function Manage({
         ...args,
         ...(network ? { remote: upstream, url, ...auth.consume() } : {}),
       });
-      if (op === "tag_details") {
-        show(result);
+      if (op === "deletion_preview") {
+        review(result);
+        allow(false);
         return;
       }
-      if (op === "branch_loss") {
-        show("当前 HEAD 尚未包含 " + result + " 个提交。删除分支后可能无法找回。");
+      if (op === "tag_details") {
+        show(result);
         return;
       }
       done(
@@ -299,7 +326,7 @@ export function Manage({
                 <>
                   <div>
                     {!active && action("branch_switch", "切换分支", branch)}
-                    {!active && action("branch_loss", "检查未合并提交", branch)}
+                    {active && action("undo_commit", "撤回上次提交并保留暂存", branch, true)}
                   </div>
                   <label>
                     新名称
@@ -330,11 +357,69 @@ export function Manage({
                     false,
                     track === ref.upstream,
                   )}
-                  {!active && (
-                    <div>
-                      {action("branch_delete", "删除分支", branch, true)}
-                      {details && action("branch_delete", "强制删除分支", { ...branch, force: true }, true)}
-                    </div>
+                  {localChoices.length > 0 && (
+                    <details className="branch-deletion">
+                      <summary>删除本地分支 · 已选 {branches.length}</summary>
+                      <section>
+                        {localChoices.map((x) => (
+                          <label key={x.name} className="check">
+                            <input
+                              type="checkbox"
+                              checked={marked.includes(x.name)}
+                              onChange={(e) =>
+                                chooseBranches(
+                                  e.target.checked
+                                    ? [...marked, x.name]
+                                    : marked.filter((v) => v !== x.name),
+                                )
+                              }
+                            />
+                            {x.name}
+                          </label>
+                        ))}
+                      </section>
+                      {action(
+                        "deletion_preview",
+                        "预览删除影响",
+                        { branches },
+                        false,
+                        !branches.length || branches.length > 32,
+                      )}
+                      {preview && (
+                        <>
+                          <p>本次删除后，将有 {preview.total} 个提交无法从其余分支、标签或 HEAD 找到。</p>
+                          {preview.losses.map((x) => (
+                            <p key={x.name}>
+                              <strong>{x.name}</strong> · {x.merged ? "已合并" : "未合并"} · 独有{" "}
+                              {x.onlyHere} 个提交
+                              {x.commits.map((c) => (
+                                <span key={c.shortSha}>
+                                  <br />
+                                  {c.shortSha} {c.subject}
+                                </span>
+                              ))}
+                            </p>
+                          ))}
+                          {force && (
+                            <label className="check">
+                              <input
+                                type="checkbox"
+                                checked={allowLoss}
+                                onChange={(e) => allow(e.target.checked)}
+                              />
+                              允许强制删除未合并的分支
+                            </label>
+                          )}
+                          {action(
+                            "delete_locals",
+                            "删除所选 " + branches.length + " 个分支",
+                            { id: preview.head, branches, force },
+                            true,
+                            force && !allowLoss,
+                          )}
+                        </>
+                      )}
+                    </details>
                   )}
                 </>
               ) : (

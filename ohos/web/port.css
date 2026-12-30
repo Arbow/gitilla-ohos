@@ -624,3 +624,15 @@
 .tab-workspace .terminal-session {
   user-select: text;
 }
+.branch-deletion section {
+  max-height: 148px;
+  overflow: auto;
+  padding: 8px 0;
+}
+.branch-deletion .check {
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.branch-deletion p {
+  margin: 10px 0;
+}

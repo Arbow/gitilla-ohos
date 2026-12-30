@@ -304,9 +304,28 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
         clean(p)?;
         if op == "branch_create" {
             let start = if r.id.is_empty() { "HEAD" } else { &r.id };
-            read(p, &["switch", "-c", &r.branch, start])?;
+            read(
+                p,
+                &[
+                    "checkout",
+                    "--no-overwrite-ignore",
+                    "-b",
+                    &r.branch,
+                    start,
+                    "--",
+                ],
+            )?;
         } else {
-            read(p, &["switch", "--no-guess", &r.branch])?;
+            read(
+                p,
+                &[
+                    "checkout",
+                    "--no-overwrite-ignore",
+                    "--no-guess",
+                    &r.branch,
+                    "--",
+                ],
+            )?;
         }
         return Ok(json!(true));
     }

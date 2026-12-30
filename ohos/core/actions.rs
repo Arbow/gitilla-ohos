@@ -3,6 +3,8 @@ use crate::{Request, repository::ensure_idle, set_identity, staging, sync::*};
 use serde_json::{Value, json};
 use std::path::Path;
 pub const WRITES: &[&str] = &[
+    "delete_locals",
+    "undo_commit",
     "branch_rename",
     "branch_delete",
     "branch_track",
@@ -16,6 +18,37 @@ pub const WRITES: &[&str] = &[
     "checkout_detached",
     "undo_discard",
 ];
+#[derive(serde::Deserialize)]
+pub struct Selected {
+    name: String,
+    id: String,
+}
+
+fn local_selection(p: &Path, selected: &[Selected]) -> Result<Vec<String>, String> {
+    if selected.is_empty() || selected.len() > 32 {
+        return Err("每次请选择 1 至 32 个本地分支".into());
+    }
+    let checkouts = read(p, &["worktree", "list", "--porcelain", "-z"])?;
+    let mut entries = Vec::new();
+    for branch in selected {
+        check_branch(p, &branch.name)?;
+        let key = format!("local:{}", branch.name);
+        let reference = format!("refs/heads/{}", branch.name);
+        if entries.contains(&key)
+            || checkouts
+                .split('\0')
+                .any(|v| v.strip_prefix("branch ") == Some(&reference))
+        {
+            return Err("不能删除重复选择或正被工作树使用的分支".into());
+        }
+        if read(p, &["rev-parse", "--verify", &reference])? != branch.id {
+            return Err("分支已更新，请重新预览".into());
+        }
+        entries.push(key);
+    }
+    Ok(entries)
+}
+
 pub fn run(p: &Path, r: &Request) -> Result<Value, String> {
     let b = r.branch.as_str();
     let t = r.target.as_str();
@@ -73,7 +106,40 @@ pub fn run(p: &Path, r: &Request) -> Result<Value, String> {
         "head_message" => {
             let text = cmd(&["log", "-1", "--format=%H%x00%s%x00%b", "--"])?;
             let mut parts = text.splitn(3, '\0');
-            return Ok(json!({"id":parts.next(),"summary":parts.next(),"description":parts.next()}));
+            return Ok(
+                json!({"id":parts.next(),"summary":parts.next(),"description":parts.next()}),
+            );
+        }
+        "deletion_preview" => {
+            let entries = local_selection(p, &r.branches)?;
+            let losses = crate::branches::preview_branch_deletion(p, &entries)?;
+            // A shared commit may be lost by the group even when no one branch owns it.
+            let mut args = vec!["rev-list".to_string(), "--count".to_string()];
+            args.extend(r.branches.iter().map(|x| x.id.clone()));
+            args.push("--not".into());
+            args.extend(r.branches.iter().map(|x| format!("--exclude={}", x.name)));
+            args.extend([
+                "--branches".into(),
+                "--remotes".into(),
+                "--tags".into(),
+                "HEAD".into(),
+            ]);
+            let total = cmd(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
+            return Ok(
+                json!({"losses":losses,"total":total,"head":cmd(&["rev-parse","--verify","HEAD"])?}),
+            );
+        }
+        "delete_locals" if r.confirm => {
+            let entries = local_selection(p, &r.branches)?;
+            expect("HEAD")?;
+            crate::branches::delete_branches(p, &entries, r.force, true)?;
+        }
+        "undo_commit" if r.confirm => {
+            expect("HEAD")?;
+            if head(p)? != b || b.is_empty() {
+                return Err("当前分支已更新".into());
+            }
+            crate::branches::update_branch(p, "undo-commit", "commit", &r.id, "")?;
         }
         "branch_loss" => {
             expect(&local)?;
@@ -88,7 +154,7 @@ pub fn run(p: &Path, r: &Request) -> Result<Value, String> {
             if !r.confirm || head(p)? == b {
                 return Err("无法删除当前分支或未经确认的分支".into());
             }
-            cmd(&["branch", if r.force { "-D" } else { "-d" }, "--", b])?;
+            crate::branches::delete_branches(p, &[format!("local:{b}")], r.force, true)?;
         }
         "branch_rename" => {
             expect(&local)?;
