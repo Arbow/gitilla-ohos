@@ -135,6 +135,32 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   assert(!JSON.stringify(w.localStorage).includes("fixture-only"));
   (await wait(".sync-dialog header button")).click();
   await pause();
+  async function openAction(label) {
+    (await wait(".repo-metadata summary")).click();
+    Array.from(w.document.querySelectorAll(".repo-metadata button"))
+      .find((b) => b.textContent === label)
+      .click();
+    await wait(".management fieldset");
+  }
+  await openAction("Branches");
+  assert((await wait(".management select")).textContent.includes("topic"));
+  (await wait(".management header button")).click();
+  await pause();
+  await openAction("Tags");
+  type(await wait(".management input"), "ui-test");
+  await pause();
+  (await wait('[data-op="tag_create"]')).click();
+  for (let i = 0; i < 80 && w.document.querySelector(".management"); i++) await pause();
+  assert.equal(git("tag", "-l"), "ui-test");
+  await openAction("Stash");
+  await wait('[data-op="stash_save"]');
+  (await wait(".management header button")).click();
+  await pause();
+  (await wait(".composer .amend input")).click();
+  for (let i = 0; i < 80 && !w.document.querySelector(".composer .amend input").checked; i++) await pause();
+  assert.equal(w.document.querySelector(".composer input").value, "First");
+  (await wait(".composer .amend input")).click();
+  console.log("PASS: branch, tag, stash menus, create tag, amend preview");
   console.log("PASS: remote configuration, push confirmation and transient credential");
   console.log(
     "PASS: original settings, account editor, selector, commit identity, repository menu and branch switch",

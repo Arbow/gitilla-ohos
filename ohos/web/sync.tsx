@@ -14,12 +14,14 @@ export function Actions({
   path,
   id,
   ask,
+  manage,
   browse,
 }: {
   disabled: boolean;
   path: string;
   id: string;
   ask: (p: Prompt) => void;
+  manage: (mode: "branches" | "tags" | "stash") => void;
   browse: () => void;
 }) {
   const { t } = useI18n();
@@ -64,6 +66,9 @@ export function Actions({
         {item("folder-git-2", t("repository.openTitle"), browse)}
         {item("refresh-cw", "Fetch", () => ask({ mode: "fetch" }))}
         {item("git-merge", "Merge", () => ask({ mode: "merge" }))}
+        {item("git-branch", "Branches", () => manage("branches"))}
+        {item("tag", "Tags", () => manage("tags"))}
+        {item("archive", "Stash", () => manage("stash"))}
         {item("terminal", "Terminal")}
         {item("git-branch", t("bisect.menu"))}
         {item("list-filter", t("activity.show"))}
@@ -168,7 +173,7 @@ export function Sync({
         remote: remote || name.trim(),
         url: network ? endpoint : address.trim(),
         branch: op === "branch_create" ? name.trim() : op === "branch_switch" ? target : info.branch,
-        target,
+        target: op === "remote_rename" ? name.trim() : target,
         id: op === "branch_create" ? prompt.id : undefined,
         ...(network ? auth.consume() : {}),
         track,
@@ -276,11 +281,16 @@ export function Sync({
               </label>
               {mode === "remote" ? (
                 <>
-                  {!remote && (
+                  {
                     <label>
                       名称
                       <input value={name} onChange={(e) => rename(e.target.value)} />
                     </label>
+                  }
+                  {remote && name.trim() !== remote && (
+                    <button disabled={!name.trim()} onClick={() => run("remote_rename")}>
+                      重命名远程
+                    </button>
                   )}
                   <label>
                     抓取地址

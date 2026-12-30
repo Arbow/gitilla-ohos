@@ -16,6 +16,8 @@ with zipfile.ZipFile(hap) as z:
  files={p['path'] for p in m['module']['executableBinaryPaths']}
  assert files=={'libs/arm64-v8a/lib'+s+'.so' for s in ['git','graph']}
  assert all(z.read(name)[:4]==b'\x7fELF' for name in files)
+ assert b'libgit.so\0' in z.read('libs/arm64-v8a/libgit.so')
+ assert 'libs/arm64-v8a/git' not in z.namelist()
  for lib in ('git2','crypto','ssl','ssh2','llhttp'):
   assert z.read('libs/arm64-v8a/lib'+lib+'.so')[:4]==b'\x7fELF'
  for f in Path(os.environ['APP']).iterdir():

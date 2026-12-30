@@ -35,6 +35,11 @@ fn required(output: Output) -> Result<Output, String> {
 
 pub fn read_stashes(path: &Path) -> Result<Vec<Stash>, String> {
     let repository = inspect_repository(path)?;
+    if option_env!("GITILLA_BUNDLED_GIT").is_some() {
+        let root=Path::new(&repository.path);
+        let exists=git(root,&["rev-parse","--verify","-q","refs/stash"])?;
+        return if exists.status.success(){read_stash_log(root)}else{Ok(Vec::new())};
+    }
     let output = required(git(
         Path::new(&repository.path),
         &["stash", "list", "--format=%H%x00%gd%x00%gs%x00"],

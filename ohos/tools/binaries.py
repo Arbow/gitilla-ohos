@@ -16,5 +16,5 @@ def elf(src,dest):
             elf(brew/'lib'/dep,seen[dep])
         if seen[dep]!=dep:patch('--replace-needed',dep,seen[dep])
     patch('--set-rpath','$ORIGIN')
-elf(brew/'bin/git','libgit.so')
+elf('.work/git-source/git','libgit.so')
 elf('.work/hap-rust/release/graph','libgraph.so')

@@ -2,6 +2,7 @@
 #[macro_use]
 #[path = "../../src-tauri/src/app_error.rs"]
 mod app_error;
+mod actions;
 #[path = "../../src-tauri/src/activity.rs"]
 mod activity;
 #[path = "../../src-tauri/src/commit.rs"]
@@ -16,10 +17,14 @@ mod diff;
 mod history;
 #[path = "../../src-tauri/src/hunks.rs"]
 mod hunks;
+#[path = "../../src-tauri/src/ignore.rs"]
+mod ignore;
 #[path = "../../src-tauri/src/init.rs"]
 mod init;
 #[path = "../../src-tauri/src/repository.rs"]
 mod repository;
+#[path = "../../src-tauri/src/restore.rs"]
+mod restore;
 #[path = "../../src-tauri/src/staging.rs"]
 mod staging;
 #[path = "../../src-tauri/src/stash.rs"]
@@ -47,6 +52,8 @@ struct Request {
     branch: String,
     target: String,
     track: bool,
+    force: bool,
+    confirm: bool,
     skip_hooks: bool,
     proxy: String,
     limit: usize,
@@ -108,22 +115,44 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         "stage" | "unstage" if writable => {
             Ok(json!(staging::update_stage(path, Some(r.paths), &r.op)?))
         }
+        "amend" if writable && !r.id.is_empty() => {
+            set_identity(&r)?;
+            Ok(json!(commit::amend_commit(
+                path,
+                &r.summary,
+                &r.description,
+                &r.id,
+                r.skip_hooks
+            )?))
+        }
+        "stash_save" if writable => {
+            if !r.email.is_empty() {
+                set_identity(&r)?;
+            }
+            stash::create_stash(path, &r.summary, (!r.paths.is_empty()).then_some(r.paths))?;
+            Ok(json!(true))
+        }
+        "stashes" => Ok(json!(stash::read_stashes(path)?)),
+        "stash_apply" | "stash_drop" | "stash_pop" if writable && !r.id.is_empty() => {
+            Ok(json!(stash::stash_action(path, &r.id, &r.op[6..])?))
+        }
+        "discard" if writable && !r.paths.is_empty() => {
+            if !r.email.is_empty() {
+                set_identity(&r)?;
+            }
+            let (undo, _) = staging::discard_files(path, &r.paths)?;
+            Ok(json!(undo))
+        }
+        "restore" if writable && !r.id.is_empty() => {
+            Ok(json!(restore::restore_files(path, &r.id, &r.paths, true)?))
+        }
+        "ignore" if writable && path.join(".gitignore").is_symlink() => {
+            Err("不允许写入链接形式的 .gitignore".into())
+        }
+        "ignore" if writable => Ok(json!(ignore::ignore_files(path, &r.paths, false)?)),
+        "untrack" if writable => Ok(json!(ignore::untrack_files(path, &r.paths)?)),
         "commit" if writable => {
-            if r.author.trim().is_empty()
-                || !r.email.contains('@')
-                || [&r.author, &r.email]
-                    .iter()
-                    .any(|s| s.contains(['<', '>', '\n', '\r', '\0']))
-            {
-                return Err("请填写有效的提交姓名和邮箱".into());
-            }
-            // This executable handles one request in a single thread.
-            for key in ["AUTHOR", "COMMITTER"] {
-                unsafe {
-                    env::set_var(format!("GIT_{key}_NAME"), r.author.trim());
-                    env::set_var(format!("GIT_{key}_EMAIL"), r.email.trim());
-                }
-            }
+            set_identity(&r)?;
             Ok(json!(commit::create_commit(
                 path,
                 &r.summary,
@@ -131,17 +160,37 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
                 false
             )?))
         }
+        "references" | "branch_loss" | "tag_details" | "head_message" => actions::run(path, &r),
+        _ if writable && actions::WRITES.contains(&r.op.as_str()) => actions::run(path, &r),
         "identity" | "sync_info" => sync::run(path, &r),
         _ if writable => sync::run(path, &r),
         _ => Err("只读仓库或操作不可用".into()),
     }
 }
+fn set_identity(r: &Request) -> Result<(), String> {
+    if r.author.trim().is_empty()
+        || !r.email.contains('@')
+        || [&r.author, &r.email]
+            .iter()
+            .any(|s| s.contains(['<', '>', '\n', '\r', '\0']))
+    {
+        return Err("请填写有效的提交姓名和邮箱".into());
+    }
+    // This executable handles one request in a single thread.
+    for key in ["AUTHOR", "COMMITTER"] {
+        unsafe {
+            env::set_var(format!("GIT_{key}_NAME"), r.author.trim());
+            env::set_var(format!("GIT_{key}_EMAIL"), r.email.trim());
+        }
+    }
+    Ok(())
+}
 fn setup(path: &Path, private: &Path, writable: bool) -> Result<(), String> {
     if let Some(git) = option_env!("GITILLA_BUNDLED_GIT") {
         let bin = Path::new(git).parent().ok_or("Git 路径不可用")?;
         unsafe {
-            env::set_var("PATH", &bin);
-            env::set_var("GIT_EXEC_PATH", &bin);
+            env::set_var("PATH", bin);
+            env::set_var("GIT_EXEC_PATH", bin);
             env::set_var("HOME", private);
             env::set_var("TMPDIR", private);
         }
@@ -190,21 +239,31 @@ fn main() {
         let request: Request = parsed.map_err(|_| "无效请求")?;
         let root = Path::new(&args[1]);
         let writable = matches!(args[2].as_str(), "workspace" | "network")
-            && matches!(
-                request.op.as_str(),
-                "stage"
-                    | "unstage"
-                    | "commit"
-                    | "fetch"
-                    | "pull"
-                    | "push"
-                    | "remote_add"
-                    | "remote_edit"
-                    | "remote_remove"
-                    | "merge_ff"
-                    | "branch_create"
-                    | "branch_switch"
-            );
+            && (actions::WRITES.contains(&request.op.as_str())
+                || matches!(
+                    request.op.as_str(),
+                    "amend"
+                        | "stash_save"
+                        | "stash_apply"
+                        | "stash_drop"
+                        | "stash_pop"
+                        | "discard"
+                        | "restore"
+                        | "ignore"
+                        | "untrack"
+                        | "stage"
+                        | "unstage"
+                        | "commit"
+                        | "fetch"
+                        | "pull"
+                        | "push"
+                        | "remote_add"
+                        | "remote_edit"
+                        | "remote_remove"
+                        | "merge_ff"
+                        | "branch_create"
+                        | "branch_switch"
+                ));
         setup(root, Path::new(&args[3]), writable && !request.skip_hooks)?;
         if args[2] == "create" && matches!(request.op.as_str(), "init" | "clone") {
             // Only the host supplies both the authorized parent and job directory.

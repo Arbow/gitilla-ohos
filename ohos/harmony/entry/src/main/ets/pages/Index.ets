@@ -119,7 +119,7 @@ class Host {
     if (create ? (!this.parent || path !== this.parent || !!this.job) : this.repositories.indexOf(path) === -1) {
       return '{"error":"请先授权有效的工作区"}';
     }
-    const sync = ['fetch','pull','push','clone'].indexOf(action.op) !== -1;
+    const sync = ['fetch','pull','push','clone','tag_push','tag_remote_delete','remote_branch_delete'].indexOf(action.op) !== -1;
     const job = create ? this.context.filesDir + '/git-job-' + Date.now().toString() : '';
     if (create) { fs.mkdirSync(job); this.job = job; }
     const save = sync && !!action.token && !!action.saveToken;

@@ -1,3 +1,4 @@
+import { Manage, type Operation } from "./actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import HistoryGraph, { type History } from "../../src/HistoryGraph";
@@ -68,6 +69,36 @@ function Repo({
   const [id, select] = useState("");
   const [info, setInfo] = useState<Details>();
 
+  const [operation, manage] = useState<Operation>();
+  const [amend, setAmend] = useState("");
+  const [undo, setUndo] = useState<string>();
+  const draft = useRef({ summary: "", description: "" });
+  const hold = (v: boolean) => {
+    lock(v);
+    setBusy(v);
+  };
+  async function toggleAmend() {
+    if (amend) {
+      setAmend("");
+      setSummary(draft.current.summary);
+      setDescription(draft.current.description);
+      return;
+    }
+    hold(true);
+    try {
+      const msg = await invoke<{ id: string; summary: string; description: string }>("head_message", {
+        path,
+      });
+      draft.current = { summary, description };
+      setSummary(msg.summary);
+      setDescription(msg.description);
+      setAmend(msg.id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      hold(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState("");
@@ -166,6 +197,7 @@ function Repo({
       const result = await invoke<Changes & { id: string }>(op, {
         path,
         paths,
+        id: op === "amend" ? amend : op === "undo_discard" ? undo : undefined,
         summary,
         description,
         author,
@@ -173,7 +205,12 @@ function Repo({
         skipHooks,
       });
       chooseFile(undefined);
-      if (op === "commit") {
+      if (op === "undo_discard") {
+        setUndo(undefined);
+        refresh();
+        setNotice("已撤销丢弃");
+      } else if (op === "commit" || op === "amend") {
+        setAmend("");
         setDescription("");
         setSummary("");
         setNotice("已提交 " + result.id.slice(0, 8));
@@ -204,6 +241,15 @@ function Repo({
                 <b className={row.status}>{row.status.slice(0, 1).toUpperCase()}</b>
                 {row.path}
               </button>
+              {group !== "conflicts" && (
+                <button
+                  disabled={busy}
+                  aria-label={"文件操作 " + row.path}
+                  onClick={() => manage({ mode: "files", file: row.path, id })}
+                >
+                  ···
+                </button>
+              )}
               {!id && group !== "conflicts" && (
                 <button disabled={busy} onClick={() => write(action, [row.path])}>
                   {action === "stage" ? "暂存" : "撤销暂存"}
@@ -244,8 +290,34 @@ function Repo({
           工作区 <small>{changes ? changed : "…"}</small>
         </button>
         {settings.selector}
-        <Actions disabled={busy} path={path} ask={ask} browse={browse} id={id} />
+        <Actions
+          manage={(mode) => manage({ mode, id: mode === "tags" ? id : undefined })}
+          disabled={busy}
+          path={path}
+          ask={ask}
+          browse={browse}
+          id={id}
+        />
       </div>
+      {operation && (
+        <Manage
+          request={operation}
+          path={path}
+          author={author}
+          email={email}
+          busy={busy}
+          lock={hold}
+          close={() => manage(undefined)}
+          done={(message, saved) => {
+            manage(undefined);
+            setUndo(saved);
+            changeSelection("");
+            chooseFile(undefined);
+            refresh();
+            setNotice(message);
+          }}
+        />
+      )}
       {prompt && (
         <Sync
           path={path}
@@ -267,6 +339,11 @@ function Repo({
       {(error || notice) && (
         <div className={error ? "port-warn" : "port-success"} role="status">
           {error || notice}
+          {undo && (
+            <button disabled={busy} onClick={() => write("undo_discard")}>
+              撤销丢弃
+            </button>
+          )}
           <button
             onClick={() => {
               setError("");
@@ -294,14 +371,19 @@ function Repo({
             compact={settings.panel.compactGraph}
             onCheckoutRef={(ref) => {
               if (ref.kind === "local") ask({ mode: "branch", name: ref.name });
-              else ask({ mode: "pull", name: ref.name });
+              else manage({ mode: "branches", name: ref.name });
             }}
             onCherryPick={unavailable}
             onRevert={unavailable}
             onRebase={unavailable}
             commitOperationDisabled
             branchDisabled={busy}
-            tagDisabled
+            onTag={(id) => manage({ mode: "tags", id })}
+            onTagMenu={(name) => manage({ mode: "tags", name })}
+            onCheckoutCommit={(id) => manage({ mode: "checkout", id })}
+            onStashAction={(id, action) => manage({ mode: "stash", id, action })}
+            stashDisabled={busy}
+            tagDisabled={busy}
             filterRequest={search}
           />
         </div>
@@ -357,18 +439,22 @@ function Repo({
                   设置提交账号
                 </button>
               )}
+              <label className="amend">
+                <input type="checkbox" checked={!!amend} disabled={busy} onChange={toggleAmend} /> Amend{" "}
+                {amend ? amend.slice(0, 8) : "· 修改上次提交"}
+              </label>
               <button
                 className="primary"
                 disabled={
                   busy ||
-                  !changes?.staged.length ||
+                  (!changes?.staged.length && !amend) ||
                   !summary.trim() ||
                   !author.trim() ||
                   !email.includes("@")
                 }
-                onClick={() => write("commit")}
+                onClick={() => write(amend ? "amend" : "commit")}
               >
-                提交已暂存文件
+                {amend ? "重写上次提交" : "提交已暂存文件"}
               </button>
             </div>
           )}

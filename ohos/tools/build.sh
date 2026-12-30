@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p .work
+bash tools/native-git.sh
 GITILLA_BUNDLED_GIT=/data/storage/el1/bundle/libs/arm64/libgit.so cargo build --target-dir .work/hap-rust --manifest-path core/Cargo.toml --locked --release
 python3 tools/binaries.py
 node web/build.mjs

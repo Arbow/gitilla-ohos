@@ -22,7 +22,7 @@ unsafe extern "C" {
         depth: i32,
     ) -> i32;
 }
-fn read(p: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn read(p: &Path, args: &[&str]) -> Result<String> {
     let result = git(p, args)?;
     if !result.status.success() {
         return Err("Git 操作失败，请检查分支、仓库状态或目录权限".into());
@@ -39,7 +39,7 @@ fn config(p: &Path, key: &str) -> Result<String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().into())
 }
-fn head(p: &Path) -> Result<String> {
+pub(super) fn head(p: &Path) -> Result<String> {
     let out = git(p, &["symbolic-ref", "-q", "--short", "HEAD"])?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().into())
 }
@@ -64,7 +64,7 @@ fn endpoint(url: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
 }
-fn name(n: &str) -> bool {
+pub(super) fn name(n: &str) -> bool {
     !n.is_empty()
         && n.len() <= 128
         && !n.starts_with(['-', '.'])
@@ -72,7 +72,7 @@ fn name(n: &str) -> bool {
         && n.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
-fn check_branch(p: &Path, b: &str) -> Result<()> {
+pub(super) fn check_branch(p: &Path, b: &str) -> Result<()> {
     if b.is_empty()
         || b.starts_with('-')
         || b == "HEAD"
@@ -84,14 +84,14 @@ fn check_branch(p: &Path, b: &str) -> Result<()> {
     }
     Ok(())
 }
-fn clean(p: &Path) -> Result<()> {
+pub(super) fn clean(p: &Path) -> Result<()> {
     ensure_idle(p)?;
     if !read(p, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty() {
         return Err("请先提交或移走工作区改动，再执行此操作".into());
     }
     Ok(())
 }
-fn urls(p: &Path, n: &str) -> Result<(String, String)> {
+pub(super) fn urls(p: &Path, n: &str) -> Result<(String, String)> {
     let url = config(p, &format!("remote.{n}.url"))?;
     let push = config(p, &format!("remote.{n}.pushurl"))?;
     Ok((url.clone(), if push.is_empty() { url } else { push }))
@@ -175,7 +175,7 @@ pub(super) fn create(parent: &Path, job: &Path, r: &Request) -> Result<Value> {
     }
     Ok(json!(name))
 }
-fn network(p: &Path, r: &Request, url: &str, spec: &str, push: bool) -> Result<()> {
+pub(super) fn network(p: &Path, r: &Request, url: &str, spec: &str, push: bool) -> Result<()> {
     do_network(p, r, url, spec, push, None)
 }
 fn do_network(
