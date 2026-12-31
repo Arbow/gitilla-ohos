@@ -517,6 +517,16 @@
   min-width: 0;
   width: 100%;
 }
+/* ArkWeb renders the selected text inside the native control's content box.
+   Keep room for ascenders and descenders at every settings zoom level. */
+.identity-option select.settings-select {
+  height: max(34px, 2.5em);
+  padding-block: 0;
+  line-height: normal;
+}
+.git-account-settings + .identity-option {
+  margin-top: 16px;
+}
 .sync-dialog button {
   padding: 8px 12px;
 }

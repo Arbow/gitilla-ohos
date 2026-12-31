@@ -1,6 +1,6 @@
 # Gitilla 鸿蒙版
 
-从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120026）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
+从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120027）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
 
 ## 构建 120016
 
@@ -54,6 +54,10 @@ AI 提交说明、提交解释、拆分暂存文件可选 OpenRouter、DeepSeek 
 - 拉取和自动化快进合并会检查被忽略文件的路径冲突。分支与标签同名时使用准确的本地分支和上游名称。
 
 可在 ohos 目录运行 `python3 tools/review.py`、`python3 tools/integration-guards.py`、`node tools/access.mjs` 和 `node tools/ui.cjs` 验证。前两项使用未内嵌 Git 的本地 release 测试程序和临时仓库。
+
+## 构建 120027
+
+修复 AI 供应商和默认提交账号下拉框的文字裁切，增加账号卡片和默认提交账号之间的间距。
 
 ## 使用
 
