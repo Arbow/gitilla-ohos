@@ -4,6 +4,7 @@ import { webview } from '@kit.ArkWeb';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Credentials } from './Credentials';
+import { Platform } from './Platform';
 import entry from 'libentry.so';
 
 interface Workspace { recent: string[]; paths: string[]; saved: boolean; parent: string }
@@ -12,6 +13,7 @@ interface Action {
   op: string; path?: string; username?: string; url?: string; token?: string;
   workspaceRoot?: string;
   journal?: string; action?: string;
+  provider?:string;host?:string;account?:string;project?:string;
   saveKey?:boolean; reuseKey?:boolean;
   sshKey?: string; fingerprint?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
@@ -124,6 +126,7 @@ class Host {
   private async dispatch(body: string): Promise<string> {
     const action = JSON.parse(body) as Action;
     // Web content cannot supply or retrieve a serialized undo stack.
+    if(action.op==='platform'){return await Platform.run(body);}
     action.journal = undefined;
     action.workspaceRoot = this.parent;
     const path = action.path || '';
@@ -206,6 +209,11 @@ class Host {
     let selectedKey = '';
     const save = sync && !ssh && !!action.token && !!action.saveToken;
     try {
+      if (sync && action.account && action.project) {
+        if(url!==Platform.origin({host:action.host,provider:action.provider})+'/'+action.project+'.git'||!/^[-A-Za-z0-9_.]+(\/[-A-Za-z0-9_.]+)+$/.test(action.project)){return '{"error":"地址与账号不匹配"}';}
+        action.token=await Platform.token({host:action.host,provider:action.provider,account:action.account});
+        action.username=action.account;
+      }
       if (ssh && action.fingerprint) {
         try {
           if(action.reuseKey) {

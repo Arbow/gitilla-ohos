@@ -645,3 +645,10 @@
 .collection .tree-row {display:flex; align-items:center; gap:6px}
 .collection .tree-row button:first-child { margin-right:auto; white-space:normal; text-align:left; overflow-wrap:anywhere }
 .collection footer button { flex-shrink:0 }
+dialog.cloud {width:min(720px,92vw);padding:20px}
+.cloud header,.cloud summary {margin-bottom:14px}
+.cloud .results {max-height:48vh;overflow:auto}
+.cloud .results footer {padding:10px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.cloud footer button,.cloud .results footer div:last-child {flex-shrink:0}
+.cloud button {margin:2px}
+.cloud pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.6 var(--mono);max-height:45vh;overflow:auto}

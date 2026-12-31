@@ -133,11 +133,13 @@ export function useCredentials(url: string) {
 }
 
 export function Create({
+  project,
   parent,
   close,
   created,
   initial,
 }: {
+  project?: import("./platform").Project;
   parent: string;
   close: () => void;
   created: (path: string) => void;
@@ -145,7 +147,7 @@ export function Create({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, rename] = useState(""),
-    [url, address] = useState(""),
+    [url, address] = useState(project ? "https://" + project.site.host + "/" + project.name + ".git" : ""),
     [branch, select] = useState(""),
     [depth, limit] = useState("");
   const [busy, lock] = useState(false),
@@ -187,7 +189,14 @@ export function Create({
         branch: branch.trim() || (clone ? "" : "main"),
         depth: Number(depth),
         recursive,
-        ...(clone ? { url: url.trim(), ...auth.consume() } : {}),
+        ...(clone
+          ? {
+              url: url.trim(),
+              ...(project?.site.account
+                ? { ...project.site, project: project.name, proxy: get("proxy") }
+                : auth.consume()),
+            }
+          : {}),
       });
       created(path);
     } catch (e) {
@@ -226,6 +235,7 @@ export function Create({
                 type="text"
                 autoFocus
                 required
+                readOnly={!!project}
                 value={url}
                 autoComplete="off"
                 placeholder="https://github.com/owner/project.git"
@@ -268,7 +278,7 @@ export function Create({
                 <input type="checkbox" checked={recursive} onChange={(e) => recurse(e.target.checked)} />
                 递归克隆同源子模块
               </label>
-              {auth.fields}
+              {project?.site.account ? <p>使用平台账号 {project.site.account}</p> : auth.fields}
             </>
           )}
           {!busy && (

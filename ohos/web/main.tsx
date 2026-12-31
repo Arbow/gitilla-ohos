@@ -26,6 +26,7 @@ import { canFastForward, readGraphVisibility } from "../../src/graph";
 import { Menu } from "./bridge";
 import { toWindowPoint } from "../../src/zoom";
 import { invoke } from "./bridge";
+import { Browser, type Project } from "./platform";
 import { Create } from "./create";
 import "../../src/themes.css";
 import "../../src/App.css";
@@ -928,6 +929,8 @@ function App() {
   const [pending, setPending] = useState(true);
 
   const settings = useSettings(path, locked);
+  const [cloud, browser] = useState(false),
+    [project, source] = useState<Project>();
   const [create, start] = useState<"init" | "clone">();
   useEffect(() => {
     const alert = (event: Event) => setError((event as CustomEvent<string>).detail);
@@ -1029,13 +1032,32 @@ function App() {
           </footer>
         </dialog>
       )}
+      {cloud && (
+        <Browser
+          close={() => browser(false)}
+          clone={
+            workspace?.parent
+              ? (p) => {
+                  source(p);
+                  browser(false);
+                  start("clone");
+                }
+              : undefined
+          }
+        />
+      )}
       {create && workspace?.parent && (
         <Create
+          project={project}
           parent={workspace.parent}
           initial={create}
-          close={() => start(undefined)}
+          close={() => {
+            source(undefined);
+            start(undefined);
+          }}
           created={(newPath) => {
             setWorkspace({ ...workspace, paths: [...workspace.paths, newPath].sort() });
+            source(undefined);
             start(undefined);
             setFilter("");
             void activate(newPath);
@@ -1102,6 +1124,9 @@ function App() {
               <button disabled={locked || pending} onClick={() => start("clone")}>
                 <Icon name="arrow-down" size={14} />
                 克隆
+              </button>
+              <button disabled={locked || pending} onClick={() => browser(true)}>
+                GitHub
               </button>
               <button disabled={locked || pending} onClick={() => start("init")}>
                 <Icon name="plus" size={14} />

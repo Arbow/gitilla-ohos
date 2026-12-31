@@ -6,18 +6,18 @@ import { BusinessError } from '@kit.BasicServicesKit';
 // The host only exposes existence and deletion to ArkWeb. The stored secret
 // is used in the native request, never returned to the page.
 export class Credentials {
-  private static async key(url: string, user: string): Promise<asset.AssetMap> {
+  private static async key(url: string, user: string, namespace:string): Promise<asset.AssetMap> {
     if (!url.startsWith('https://') || /[?#@\s]/.test(url)) { throw new Error('invalid address'); }
-    const bytes = new util.TextEncoder().encodeInto(JSON.stringify(['https-v1',url,user.trim()]));
+    const bytes = new util.TextEncoder().encodeInto(JSON.stringify([namespace,url,user.trim()]));
     const hash = cryptoFramework.createMd('SHA256');
     await hash.update({data:bytes});
     const attrs: asset.AssetMap = new Map();
     attrs.set(asset.Tag.ALIAS,(await hash.digest()).data);
     return attrs;
   }
-  static async save(url: string, user: string, token: string): Promise<void> {
+  static async save(url: string, user: string, token: string, namespace:string='https-v1'): Promise<void> {
     if (!token) { throw new Error('empty token'); }
-    const attrs = await Credentials.key(url,user);
+    const attrs = await Credentials.key(url,user,namespace);
     const bytes = new util.TextEncoder().encodeInto(token);
     attrs.set(asset.Tag.SECRET,bytes);
     attrs.set(asset.Tag.ACCESSIBILITY,asset.Accessibility.DEVICE_UNLOCKED);
@@ -25,8 +25,8 @@ export class Credentials {
     attrs.set(asset.Tag.CONFLICT_RESOLUTION,asset.ConflictResolution.OVERWRITE);
     try { await asset.add(attrs); } finally { bytes.fill(0); }
   }
-  static async read(url: string, user: string, statusOnly: boolean): Promise<string> {
-    const attrs = await Credentials.key(url,user);
+  static async read(url: string, user: string, statusOnly: boolean, namespace:string='https-v1'): Promise<string> {
+    const attrs = await Credentials.key(url,user,namespace);
     attrs.set(asset.Tag.RETURN_TYPE,statusOnly ? asset.ReturnType.ATTRIBUTES : asset.ReturnType.ALL);
     try {
       const result = await asset.query(attrs);
@@ -40,7 +40,7 @@ export class Credentials {
       throw new Error('credential unavailable');
     }
   }
-  static async forget(url: string, user: string): Promise<void> {
-    await asset.remove(await Credentials.key(url,user));
+  static async forget(url: string, user: string, namespace:string='https-v1'): Promise<void> {
+    await asset.remove(await Credentials.key(url,user,namespace));
   }
 }
