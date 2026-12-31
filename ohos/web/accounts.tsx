@@ -6,7 +6,7 @@ import GitAccountSelector from "../../src/GitAccountSelector";
 import { applyTheme, resolveTheme, systemDarkQuery } from "../../src/themes";
 import { readEditorPreferences, codeStyleProperties } from "../../src/editorPreferences";
 import { readPanelPreferences } from "../../src/panelPreferences";
-import { readZoom, setAppliedZoom } from "../../src/zoom";
+import { readZoom } from "../../src/zoom";
 import { AISettings } from "./providers";
 import { invoke } from "./bridge";
 
@@ -123,7 +123,8 @@ export function useSettings(path: string, locked: boolean) {
   }, [theme]);
   useEffect(() => {
     document.documentElement.style.zoom = String(zoom);
-    setAppliedZoom(zoom);
+    document.documentElement.style.setProperty("--app-zoom", String(zoom));
+    // ArkWeb menus stay in the DOM. Leave the desktop native-menu scale at 1.
   }, [zoom]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

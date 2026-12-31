@@ -67,7 +67,7 @@ function RefName({ name }: { name: string }) {
 // One row of the Branch / Tag column: labels that fit, then a "+N" chip opening the full list.
 function RefList({ refs, widths, available, renderBadge, onFit }: { onFit: () => void; refs: GitRef[]; widths: number[]; available: number | null; renderBadge: (reference: GitRef) => ReactNode }) {
   const { t } = useI18n();
-  const [menu, setMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const [menu, setMenu] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number; maxWidth: number } | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const count = available === null ? refs.length : fittingRefs(widths, available);
@@ -91,8 +91,15 @@ function RefList({ refs, widths, available, renderBadge, onFit }: { onFit: () =>
   }, [menu]);
   const open = () => {
     const bounds = chip.current!.getBoundingClientRect();
-    const left = Math.max(8, Math.min(bounds.left, window.innerWidth - 428));
-    setMenu(bounds.bottom + 120 < window.innerHeight ? { left, top: bounds.bottom + 4 } : { left, bottom: window.innerHeight - bounds.top + 4 });
+    const zoom = Number(document.documentElement.style.zoom) || 1;
+    const width = window.innerWidth / zoom;
+    const maxWidth = Math.min(420, width - 16);
+    const left = Math.max(8, Math.min(bounds.left / zoom, width - maxWidth - 8));
+    const below = (window.innerHeight - bounds.bottom) / zoom - 12;
+    const above = bounds.top / zoom - 12;
+    setMenu(below >= Math.min(360, above)
+      ? { left, maxWidth, top: bounds.bottom / zoom + 4, maxHeight: Math.min(360, below) }
+      : { left, maxWidth, bottom: (window.innerHeight - bounds.top) / zoom + 4, maxHeight: Math.min(360, above) });
   };
   const stop = (event: { stopPropagation(): void }) => event.stopPropagation();
   return <div className="commit-refs" title={refs.map((reference) => reference.name).join(" · ")}>

@@ -1,3 +1,4 @@
+import { placeMenu } from "./popup";
 import { localizeMessage } from "../../src/i18n";
 declare const graphHost: { start(body: string): number; poll(id: number, offset: number): string };
 async function dispatch<T>(op: string, args: object = {}): Promise<T> {
@@ -203,8 +204,7 @@ export class Menu {
   async popup({ x, y }: { x: number; y: number }) {
     if (!this.node.childElementCount) return;
     document.body.appendChild(this.node);
-    this.node.style.left = Math.max(0, Math.min(x, innerWidth - this.node.offsetWidth)) + "px";
-    this.node.style.top = Math.max(0, Math.min(y, innerHeight - this.node.offsetHeight)) + "px";
+    placeMenu(this.node, { x, y });
     document.addEventListener("pointerdown", this.dismiss, true);
   }
   async close() {

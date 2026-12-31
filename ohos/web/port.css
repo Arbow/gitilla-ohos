@@ -92,7 +92,7 @@
   padding: 7px 9px;
   border-radius: 6px;
 }
-.port .composer input,
+.port .composer input:not([type="checkbox"]),
 .port .composer textarea {
   border: 1px solid var(--border);
   background: var(--bg);
@@ -429,9 +429,23 @@
 .repo-bar .git-account-selector {
   margin-left: 0;
 }
-.repo-bar .git-account-menu {
-  left: auto;
-  right: 0;
+.repo-bar .git-account-selector:not([open]) .git-account-menu {
+  display: none;
+}
+.repo-bar .git-account-menu,
+.repo-bar .repo-metadata > div {
+  position: fixed;
+  right: auto;
+  min-width: 0;
+  width: 320px;
+  overflow: auto;
+}
+.repo-bar .git-account-menu button,
+.repo-bar .repo-metadata .action-trigger,
+.port-menu button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .repo-bar .git-account-selector strong {
   font-size: 12px;
@@ -486,15 +500,33 @@
   gap: 14px;
 }
 .sync-dialog header,
-.sync-dialog footer,
-.sync-dialog .check {
+.sync-dialog footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.sync-dialog .check {
-  justify-content: flex-start;
+.sync-dialog .check,
+.identity-option .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 24px;
+  cursor: pointer;
+}
+/* App.css lets inputs grow to fill a row. Keep checkbox labels beside their controls. */
+.theme-settings .setting-control input[type="checkbox"],
+.sync-dialog .check > input[type="checkbox"],
+.identity-option .check > input[type="checkbox"],
+.composer .amend > input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 .sync-dialog p,
 .identity-option p {
@@ -505,7 +537,7 @@
   margin: 4px 0;
 }
 .sync-dialog input:not([type="checkbox"]),
-.identity-option input,
+.identity-option input:not([type="checkbox"]),
 .sync-dialog select,
 .identity-option select {
   border: 1px solid var(--border);
@@ -551,11 +583,20 @@
 }
 .port .create-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   margin: 0 2px 6px;
 }
+.port .create-actions select {
+  flex: 1 1 90px;
+  height: 30px;
+}
 .port .create-actions button {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 0 3px;
+  gap: 3px;
+  font-size: 12px;
   border: 1px solid var(--border);
   background: var(--chrome);
   height: 30px;
@@ -599,10 +640,6 @@
   gap: 6px;
   font-size: 12px;
   color: var(--muted);
-}
-.composer .amend input {
-  width: auto;
-  margin: 0;
 }
 .diff-pane {
   flex: none;
@@ -674,8 +711,66 @@ dialog.cloud {width:min(720px,92vw);padding:20px}
 .cloud .results footer>div:last-child {display:flex;flex-shrink:0;gap:6px}
 .cloud pre {white-space:pre-wrap;max-height:40vh;overflow:auto;user-select:text}
 .cloud textarea {background:var(--bg);color:inherit;border:1px solid var(--border);flex:1;min-height:64px}
-.cloud footer>input {flex:1;min-width:0}
+.cloud footer {
+  flex-wrap: wrap;
+}
+.cloud footer > input,
+.cloud footer > select {
+  flex: 1 1 130px;
+  width: auto;
+  min-width: 0;
+}
+.cloud footer > input {
+  flex-grow: 2;
+}
 
 .ai-actions {display:flex;gap:10px}
 .ai-actions button {flex:1}
 .assistant textarea {padding:10px;font-family:monospace;resize:vertical}
+
+/* Viewport units do not shrink when ArkWeb zooms the document. */
+dialog:is(.sync-dialog, .git-dialog, .theme-settings, .command-palette) {
+  max-width: calc(100vw / var(--app-zoom, 1) - 24px);
+  max-height: calc(100dvh / var(--app-zoom, 1) - 32px);
+}
+dialog.command-palette {
+  max-height: min(560px, 76dvh / var(--app-zoom, 1));
+  margin-top: calc(12dvh / var(--app-zoom, 1));
+}
+.theme-settings .settings-sidebar {
+  overflow-y: auto;
+}
+.theme-settings .settings-search {
+  flex-shrink: 0;
+}
+.theme-settings .settings-content {
+  container-type: inline-size;
+}
+@container (max-width: 430px) {
+  .settings-content .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .settings-content .setting-control {
+    justify-content: flex-start;
+  }
+  .settings-content .theme-select {
+    max-width: 100%;
+  }
+}
+@container (max-width: 370px) {
+  .commit-search .commit-search-bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: 4px;
+  }
+  .commit-search .commit-search-bar > input {
+    flex-basis: 65%;
+  }
+  .commit-search .search-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .commit-search .search-filters > label:has(select) {
+    grid-column: auto;
+  }
+}

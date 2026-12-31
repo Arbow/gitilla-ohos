@@ -1,6 +1,6 @@
 # Gitilla 鸿蒙版
 
-从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120028）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
+从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120029）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
 
 ## 构建 120016
 
@@ -62,6 +62,10 @@ AI 提交说明、提交解释、拆分暂存文件可选 OpenRouter、DeepSeek 
 ## 构建 120028
 
 设置页及仓库菜单的不可用提示随界面语言切换，简体中文、意大利语和英语按钮均保持单行。
+
+## 构建 120029
+
+修复推送等弹窗的复选框被拉伸、与文字分离的问题。托盘设置和修改上次提交的复选框也采用固定尺寸。修正侧栏按钮溢出、远程平台与自动化输入框被压缩、窄窗口和缩放时弹出菜单越界等问题。
 
 ## 使用
 
@@ -143,6 +147,7 @@ python3 tools/bench.py /path/to/trusted/repository
 bash tools/build.sh
 # 构建页面后使用已安装的 jsdom 运行界面联调
 node tools/ui.cjs
+node tools/popup.mjs
 ```
 
 如需签名，构建前设置 SIGN_CONFIG 为项目外的本机 DevEco 签名配置路径，PROFILE 为匹配 org.local.gitilla.port 的调试 Profile 绝对路径。构建成功后执行 bash tools/verify.sh，再执行 bash tools/install.sh。签名材料应放在项目外。公开发行前应按上游 BRANDING.md 处理名称和标识，并补齐所捆绑 Bash、Git 及各项原生依赖的许可证、通知和相应源码等分发材料。

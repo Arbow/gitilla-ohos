@@ -25,6 +25,7 @@ import "../../src/RepositoryWorkspace.css";
 import { Actions, type Prompt, Sync } from "./sync";
 import { canFastForward, readGraphVisibility } from "../../src/graph";
 import { Menu } from "./bridge";
+import { watchToolbarMenus } from "./popup";
 import { toWindowPoint } from "../../src/zoom";
 import { invoke } from "./bridge";
 import { Workflows } from "./workflows";
@@ -908,6 +909,7 @@ function Repo({
 }
 
 function App() {
+  useEffect(watchToolbarMenus, []);
   const { t } = useI18n();
   const [flow, automation] = useState(false);
   const [panel, showPanel] = useState<"groups" | "trees" | "spaces">();

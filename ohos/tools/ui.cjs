@@ -151,6 +151,9 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   console.log("PASS: original standalone editor save");
   assert(!w.document.querySelector('input[placeholder="邮箱"]'));
   assert(!w.document.body.textContent.includes("开启编辑"));
+  // Check the compiled cascade where the shared input styles meet the OHOS dialogs.
+  const sheet = w.document.createElement("style");
+  sheet.textContent = fs.readFileSync(raw + "style.css", "utf8");
   (await wait(".theme-toggle")).click();
   await wait(".theme-settings[open] .settings-search input");
   assert.equal(
@@ -176,6 +179,10 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   assert.equal(gitTab.textContent, "提交和推送");
   gitTab.click();
   const provider = await wait('.theme-settings select[aria-label="AI 供应商"]');
+  w.document.head.append(sheet);
+  const toggle = await wait('.setting-control input[type="checkbox"]');
+  assert.equal(w.getComputedStyle(toggle).flexGrow, "0");
+  sheet.remove();
   assert.deepEqual(Array.from(provider.options, o=>o.text), ["OpenRouter", "DeepSeek", "OpenCode Zen"]);
   async function chooseProvider(el, id) {
     el.value = id;
@@ -274,6 +281,17 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   );
   push.click();
   type(await wait('.sync-dialog input[type="password"]'), "fixture-only");
+  w.document.head.append(sheet);
+  const options = w.document.querySelectorAll('.sync-dialog .check > input[type="checkbox"]');
+  assert.equal(options.length, 3);
+  for (const option of options) {
+    const style = w.getComputedStyle(option);
+    assert.equal(style.flexGrow, "0");
+    assert.equal(style.width, style.height);
+    assert(option.parentElement.textContent.trim());
+  }
+  sheet.remove();
+  console.log("PASS: push checkboxes stay compact beside their labels");
   (await wait(".sync-dialog .primary")).click();
   await pause();
   assert(
@@ -460,6 +478,11 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   step.dispatchEvent(new w.Event("change", { bubbles: true }));
   type(await wait('.flow [placeholder="标签名"]'), "qa-flow");
   await pause();
+  w.document.head.append(sheet);
+  const fields = w.document.querySelectorAll(".flow footer input, .flow footer select");
+  assert(fields.length >= 5);
+  for (const field of fields) assert(parseFloat(w.getComputedStyle(field).flexBasis) >= 100);
+  sheet.remove();
   await choose("保存同名流程");
   await choose("预览执行");
   assert(!git("tag", "-l", "qa-flow"));

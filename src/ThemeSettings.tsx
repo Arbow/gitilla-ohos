@@ -101,8 +101,12 @@ export function ThemeChoices({ selected, onChange }: { selected: ThemePreference
       if (open) { close(); return; }
       // Same left edge and width as the button, and never past the settings dialog's edges.
       const box = event.currentTarget.getBoundingClientRect(), frame = event.currentTarget.closest("dialog")?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
-      const below = Math.min(frame.bottom, innerHeight) - box.bottom - 12, above = box.top - Math.max(frame.top, 0) - 12;
-      setPlace({ left: box.left, width: box.width, ...(below >= Math.min(320, above) ? { top: box.bottom + 4, maxHeight: Math.min(420, below) } : { bottom: innerHeight - box.top + 4, maxHeight: Math.min(420, above) }) });
+      const zoom = Number(document.documentElement.style.zoom) || 1;
+      const below = (Math.min(frame.bottom, innerHeight) - box.bottom) / zoom - 12;
+      const above = (box.top - Math.max(frame.top, 0)) / zoom - 12;
+      setPlace({ left: box.left / zoom, width: box.width / zoom, ...(below >= Math.min(320, above)
+        ? { top: box.bottom / zoom + 4, maxHeight: Math.min(420, below) }
+        : { bottom: (innerHeight - box.top) / zoom + 4, maxHeight: Math.min(420, above) }) });
       setIndex(Math.max(0, options.indexOf(current))); setOpen(true);
     }}>
       {face(current)}<Icon name="chevron-down" size={13} />
