@@ -8,7 +8,8 @@ import "./RepositoryDialogs.css";
 
 type RewordPreview = { id: string; summary: string; description: string; head: string; branch: string | null; rewritten: number; pushed: string[] };
 
-export default function RewordDialog({ commitId, repositoryPath, busy, operation, onBusyChange, onClose, onRefresh, onReworded }: {
+export default function RewordDialog({ commitId, repositoryPath, identity, busy, operation, onBusyChange, onClose, onRefresh, onReworded }: {
+  identity?: { author: string; email: string };
   commitId: string; repositoryPath: string; busy: boolean; operation: { current: boolean };
   onBusyChange: (busy: boolean) => void; onClose: () => void; onRefresh: () => void; onReworded: (id: string) => void;
 }) {
@@ -35,10 +36,11 @@ export default function RewordDialog({ commitId, repositoryPath, busy, operation
   return <dialog ref={dialog} className="git-dialog reword-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); if (!operation.current) onClose(); }} onKeyDown={(event) => event.stopPropagation()}>
     <form aria-busy={busy || !preview} onSubmit={async (event) => {
       event.preventDefault(); if (operation.current || busy || !preview) return;
+      if (identity && (!identity.author || !identity.email)) { setError(t("accounts.addInSettings")); return; }
       operation.current = true; onBusyChange(true); setError("");
       let reworded: string | null = null;
       try {
-        const result = await invoke<{ id: string; head: string }>("repository_reword", { path: repositoryPath, commitId: preview.id, summary, description, expectedHead: preview.head, confirmed: pushed.length > 0 });
+        const result = await invoke<{ id: string; head: string }>("repository_reword", { ...identity, path: repositoryPath, commitId: preview.id, summary, description, expectedHead: preview.head, confirmed: pushed.length > 0 });
         reworded = result.id;
       } catch (cause) { setError(String(cause)); }
       finally { operation.current = false; onBusyChange(false); onRefresh(); }

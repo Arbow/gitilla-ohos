@@ -66,9 +66,9 @@ function DesktopOptions() {
 export function useSettings(path: string, locked: boolean) {
   const [accounts, setAccounts] = useState(accountsFromStorage);
   const [selected, setSelected] = useState<SettingsSection>();
-  const [local, setLocal] = useState<{ path: string; name: string; email: string }>();
+  const [local, setLocal] = useState<Record<string, { name: string; email: string }>>({});
   const [defaultId, setDefault] = useState(() => load("defaultIdentity") || accounts[0]?.id || "");
-  const [choice, select] = useState({ path: "", id: "" });
+  const [choices, select] = useState<Record<string, string>>({});
   const [warning, warn] = useState("");
   const [theme, setTheme] = useState(() =>
     resolveTheme(load("gitilla.theme") || (load("theme") === "light" ? "github-light" : "gitilla")),
@@ -77,25 +77,36 @@ export function useSettings(path: string, locked: boolean) {
   const [editor, edit] = useState(() => readEditorPreferences(load("editor")));
   const [zoom, scale] = useState(() => readZoom(load("zoom")));
   const key = "identity:" + path;
-  const activeId = choice.path === path ? choice.id : load(key);
-  const profile = accounts.find((a) => a.id === activeId);
-  const fallback = accounts.find((a) => a.id === defaultId);
-  const current: RepositoryGitAccount | null =
-    profile ||
-    (local?.path === path && local.name && local.email
-      ? { id: null, name: local.name, email: local.email, sshKeyPath: null }
-      : local?.path === path
-        ? (fallback ?? null)
-        : null);
+  // Undo toasts can target a background tab. Resolve its own account, even
+  // while the active repository is still loading its local Git identity.
+  function identityFor(repo: string): RepositoryGitAccount | null {
+    if (!repo) return null;
+    const selectedId = choices[repo] ?? load("identity:" + repo);
+    const profile = accounts.find((a) => a.id === selectedId);
+    if (profile) return profile;
+    const config = local[repo];
+    if (!config) return null;
+    if (config.name && config.email)
+      return { id: null, name: config.name, email: config.email, sshKeyPath: null };
+    return accounts.find((a) => a.id === defaultId) ?? null;
+  }
+  const current = identityFor(path);
   useEffect(() => {
     if (!path) return;
     let live = true;
     invoke<{ name: string; email: string }>("identity", { path })
       .then((v) => {
-        if (live) setLocal({ path, ...v });
+        if (live) setLocal((prev) => ({ ...prev, [path]: v }));
       })
       .catch(() => {
-        if (live) warn("无法读取仓库提交身份，请在账号菜单中指定账号。");
+        if (live) {
+          setLocal((prev) => {
+            const copy = { ...prev };
+            delete copy[path];
+            return copy;
+          });
+          warn("无法读取仓库提交身份，请在账号菜单中指定账号。");
+        }
       });
     return () => {
       live = false;
@@ -123,7 +134,7 @@ export function useSettings(path: string, locked: boolean) {
     return () => window.removeEventListener("keydown", handler);
   }, [locked]);
   const choose = (id: string) => {
-    select({ path, id });
+    select((prev) => ({ ...prev, [path]: id }));
     if (!remember(key, id)) warn("该仓库账号仅在本次会话生效");
   };
   function update(list: GitAccount[]) {
@@ -275,7 +286,7 @@ export function useSettings(path: string, locked: boolean) {
     />
   );
   return {
-    current,
+    identityFor,
     dialog,
     open: setSelected,
     warning,

@@ -123,8 +123,9 @@ function Repo({
   const [error, setError] = useState("");
   const [task, assist] = useState<"message" | "split" | "explain">();
   const [summary, setSummary] = useState("");
-  const author = settings.current?.name || "",
-    email = settings.current?.email || "";
+  const account = settings.identityFor(path);
+  const author = account?.name || "",
+    email = account?.email || "";
   const [description, setDescription] = useState("");
   const [prompt, ask] = useState<Prompt>();
   const { skipHooks } = useGitPreferences();
@@ -565,6 +566,7 @@ function Repo({
       {undo.dialog}
       {reword && (
         <RewordDialog
+          identity={{ author, email }}
           commitId={reword}
           repositoryPath={path}
           busy={busy}
@@ -580,6 +582,7 @@ function Repo({
       )}
       {squash && (
         <SquashDialog
+          identity={{ author, email }}
           commitIds={squash}
           repositoryPath={path}
           busy={busy}
@@ -624,6 +627,7 @@ function Repo({
       {seq.dialog}
       {reset && (
         <ResetDialog
+          identity={{ author, email }}
           path={path}
           target={reset}
           close={() => resetTo(undefined)}

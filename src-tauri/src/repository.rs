@@ -180,14 +180,12 @@ pub fn inspect_repository(path: &Path) -> Result<Repository, String> {
     } else {
         required_git(&path, &["rev-parse", "--show-toplevel"])?
     };
-    let branch_output = git(&path, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+    let branch_output = git(&path, &["branch", "--show-current"])?;
     let branch = match branch_output.status.code() {
-        Some(0) => Some(
-            String::from_utf8_lossy(&branch_output.stdout)
-                .trim()
-                .to_owned(),
-        ),
-        Some(1) => None,
+        Some(0) => {
+            let name = String::from_utf8_lossy(&branch_output.stdout);
+            (!name.trim().is_empty()).then(|| name.trim().to_owned())
+        }
         _ => {
             return Err(app_error!("repository.error.branchUnreadable", error = String::from_utf8_lossy(&branch_output.stderr)));
         }
@@ -221,7 +219,7 @@ fn inspect_work_tree(path: &Path) -> Option<Repository> {
             "--absolute-git-dir",
             "--show-toplevel",
             "HEAD",
-            "--abbrev-ref",
+            "--symbolic-full-name",
             "HEAD",
             "--",
         ],
@@ -235,8 +233,11 @@ fn inspect_work_tree(path: &Path) -> Option<Repository> {
     let ["false", git_dir, root, head, branch, "--"] = lines.as_slice() else {
         return None;
     };
-    // A detached HEAD abbreviates to "HEAD"; Git does not allow a branch with that name.
-    let branch = (*branch != "HEAD").then(|| branch.to_string());
+    // Short forms are ambiguous when a branch and a tag share a name.
+    let branch = match *branch {
+        "HEAD" => None,
+        name => Some(name.strip_prefix("refs/heads/")?.to_owned()),
+    };
     Some(repository(
         root.to_string(),
         git_dir.to_string(),
@@ -400,10 +401,7 @@ mod tests {
         fixture.run(&["tag", "main"]);
         fs::write(fixture.0.join("HEAD"), "file").unwrap();
         let repo = inspect_work_tree(&fixture.0).unwrap();
-        assert_eq!(
-            repo.branch.as_deref(),
-            Some(fixture.run(&["symbolic-ref", "--short", "HEAD"]).as_str())
-        );
+        assert_eq!(repo.branch.as_deref(), Some("main"));
         assert_eq!(
             repo.head,
             Some(fixture.run(&["rev-parse", "HEAD^{commit}"]))

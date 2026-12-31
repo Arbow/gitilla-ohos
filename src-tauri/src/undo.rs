@@ -132,7 +132,10 @@ fn run(root: &Path, args: &[&str]) -> Result<(), String> {
 /// Records staged and unstaged changes to tracked files as a dangling stash commit, without
 /// touching the working directory or the stash list; `None` when there is nothing to keep.
 pub fn save_local_changes(path: &Path) -> Result<Option<String>, String> {
-    Ok(text(path, &["stash", "create", "gitilla: hard reset"])?.filter(|oid| !oid.is_empty()))
+    // Only successful empty output means there is nothing to restore.
+    // A failed snapshot must stop both hard reset and its redo.
+    let oid = required(path, &["stash", "create", "gitilla: hard reset"])?;
+    Ok((!oid.is_empty()).then_some(oid))
 }
 
 /// Like `save_local_changes`, but untracked files are kept too, because discarding everything

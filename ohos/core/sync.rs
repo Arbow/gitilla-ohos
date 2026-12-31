@@ -47,8 +47,7 @@ fn config(p: &Path, key: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().into())
 }
 pub(super) fn head(p: &Path) -> Result<String> {
-    let out = git(p, &["symbolic-ref", "-q", "--short", "HEAD"])?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().into())
+    read(p, &["branch", "--show-current"])
 }
 fn ssh_origin(url: &str) -> Option<usize> {
     let scheme = url.starts_with("ssh://");
@@ -152,14 +151,18 @@ fn info(p: &Path) -> Result<Value> {
     let mut upstream = String::new();
     let mut counts = vec![];
     if !branch.is_empty() {
-        upstream = read(
+        let upstream_ref = read(
             p,
             &[
                 "for-each-ref",
-                "--format=%(upstream:short)",
+                "--format=%(upstream)",
                 &format!("refs/heads/{branch}"),
             ],
         )?;
+        upstream = upstream_ref
+            .strip_prefix("refs/remotes/")
+            .unwrap_or("")
+            .to_owned();
         if !upstream.is_empty() {
             if let Ok(s) = read(
                 p,
@@ -352,6 +355,72 @@ fn do_network(
         )),
     }
 }
+// A clean porcelain status omits ignored files. Guard path, ancestor and
+// directory collisions before integrating a fetched tree (including rebase).
+fn protect_ignored(p: &Path, tip: &str) -> Result<()> {
+    use std::collections::BTreeSet;
+    let failure = "无法检查忽略文件，已停止整合";
+    let ignored = git(
+        p,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+    )?;
+    if !ignored.status.success() {
+        return Err(failure.into());
+    }
+    if ignored.stdout.is_empty() {
+        return Ok(());
+    }
+    let paths: BTreeSet<&[u8]> = ignored
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.strip_suffix(b"/").unwrap_or(s))
+        .collect();
+    let changes = git(
+        p,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "HEAD",
+            tip,
+            "--",
+        ],
+    )?;
+    if !changes.status.success() {
+        return Err(failure.into());
+    }
+    for path in changes.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        let mut prefix = path.to_vec();
+        prefix.push(b'/');
+        if paths.contains(path)
+            || path
+                .iter()
+                .enumerate()
+                .any(|(i, b)| *b == b'/' && paths.contains(&path[..i]))
+            || paths
+                .range(prefix.as_slice()..)
+                .next()
+                .is_some_and(|s| s.starts_with(&prefix))
+        {
+            return Err(app_error!(
+                "merge.error.ignoredFiles",
+                path = String::from_utf8_lossy(path)
+            ));
+        }
+    }
+    Ok(())
+}
 fn fast_forward(p: &Path, tracking: &str) -> Result<Value> {
     let tip = read(p, &["rev-parse", "--verify", &tracking])?;
     if git(p, &["merge-base", "--is-ancestor", &tip, "HEAD"])?
@@ -366,7 +435,17 @@ fn fast_forward(p: &Path, tracking: &str) -> Result<Value> {
     {
         return Err("分支已分叉，无法快进，工作区未改动".into());
     }
-    read(p, &["merge", "--ff-only", "--no-edit", &tip])?;
+    protect_ignored(p, &tip)?;
+    read(
+        p,
+        &[
+            "merge",
+            "--ff-only",
+            "--no-edit",
+            "--no-overwrite-ignore",
+            &tip,
+        ],
+    )?;
     Ok(json!(true))
 }
 pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
@@ -490,21 +569,37 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
         if r.action.is_empty() && !r.auto_stash {
             return fast_forward(p, &tracking);
         }
+        let tip = read(p, &["rev-parse", "--verify", &tracking])?;
+        protect_ignored(p, &tip)?;
         let mut args = match r.action.as_str() {
             "merge" => vec!["merge", "--ff", "--no-edit"],
             "rebase" => vec!["rebase", "--no-update-refs"],
             "" | "ff-only" => vec!["merge", "--ff-only", "--no-edit"],
             _ => return Err("未知拉取策略".into()),
         };
+        if r.action != "rebase" {
+            args.push("--no-overwrite-ignore");
+        }
         args.push(if r.auto_stash {
             "--autostash"
         } else {
             "--no-autostash"
         });
-        args.push(&tracking);
+        args.push(&tip);
         let result = git(p, &args)?;
-        if !read(p, &["ls-files", "-u"])?.is_empty() {
-            return Ok(json!("拉取存在冲突，请处理冲突后检查 Stash"));
+        let conflicts = !read(p, &["ls-files", "-u"])?.is_empty();
+        if conflicts || !result.status.success() {
+            let state = crate::sequencer::read_state(p)?;
+            if matches!(state.kind.as_deref(), Some("merge" | "rebase")) {
+                return Ok(
+                    json!({"pendingPull":true, "message":"拉取尚未完成，请处理冲突后继续或中止操作"}),
+                );
+            }
+            // An autostash can fail to apply after integration has finished.
+            // There is no sequencer to continue or abort in this case.
+            if conflicts {
+                return Ok(json!("拉取已完成，恢复本地改动时发生冲突，请检查贮藏列表"));
+            }
         }
         if !result.status.success() {
             return Err("抓取完成，整合未完成，请检查分叉或仓库状态".into());

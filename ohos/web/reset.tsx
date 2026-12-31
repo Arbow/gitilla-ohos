@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "./bridge";
 export function ResetDialog({
   path,
+  identity,
   target,
   hold,
   close,
@@ -9,6 +10,7 @@ export function ResetDialog({
   busy,
 }: {
   path: string;
+  identity: { author: string; email: string };
   target: { id: string; head: string; branch: string; mode: string };
   hold: (v: boolean) => void;
   close: () => void;
@@ -30,6 +32,7 @@ export function ResetDialog({
     hold(true);
     try {
       await invoke("reset", {
+        ...identity,
         path,
         id,
         target: mode,

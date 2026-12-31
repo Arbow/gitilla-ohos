@@ -31,6 +31,7 @@ class Host {
   private readonly access: number = fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE;
   private results: Map<number, string> = new Map();
   private pending: number = 0;
+  private polling: number = 0;
   private next: number = 0;
   private parent: string = '';
   private job: string = '';
@@ -54,7 +55,7 @@ class Host {
     return (this.prefs.getSync('recent', []) as string[]);
   }
   private async choose(op: string, requested:string): Promise<string> {
-    if (this.choosing || this.pending > 1) { return '{"error":"请等待当前操作结束"}'; }
+    if (this.choosing || this.pending - this.polling > 1) { return '{"error":"请等待当前操作结束"}'; }
     this.choosing = true;
     try {
       let last = this.prefs.getSync('uri', '') as string;
@@ -126,8 +127,7 @@ class Host {
       return JSON.stringify({ data: workspace });
     } finally { this.choosing = false; }
   }
-  private async dispatch(body: string): Promise<string> {
-    const action = JSON.parse(body) as Action;
+  private async dispatch(body: string, action: Action): Promise<string> {
     if(action.op==='tray'){
       if(action.action==='enable'||action.action==='disable'){
         this.prefs.putSync('tray',action.action==='enable');
@@ -167,15 +167,24 @@ class Host {
     if (action.op==='key_status'||action.op==='forget_key') {
       const uri=this.prefs.getSync(keyRef,'') as string;
       if (action.op==='key_status') {return JSON.stringify({data:!!uri});}
+      // Missing assets and expired picker grants are independent. Do not
+      // discard the recovery handle if the actual secret failed to delete.
+      await Credentials.forget(secretRef,'ssh');
+      let uncertain = false;
       if(uri) {
-        await Credentials.forget(secretRef,'ssh');
         const shared=this.prefs.getAllSync();
         if(!Object.keys(shared).some((k:string)=>k.startsWith('key:')&&k!==keyRef&&this.prefs.getSync(k,'')===uri)){
-          await fileShare.revokePermission([{uri:uri,operationMode:fileShare.OperationMode.READ_MODE}]);
+          const grant: fileShare.PolicyInfo = { uri:uri, operationMode:fileShare.OperationMode.READ_MODE };
+          try { await fileShare.revokePermission([grant]); }
+          catch {
+            try { uncertain = (await fileShare.checkPersistentPermission([grant]))[0] !== false; }
+            catch { uncertain = true; }
+          }
         }
         this.prefs.deleteSync(keyRef);
         await this.prefs.flush();
       }
+      if (uncertain) { return '{"data":true,"warning":"已移除私钥记录和口令，无法确认旧文件授权已撤销，请在系统设置中检查。"}'; }
       return '{"data":true}';
     }
     const user = action.username || '';
@@ -312,12 +321,23 @@ class Host {
   start(body: string): number {
     if (this.pending + this.results.size >= 12 || body.length > 24 * 1024 * 1024) { return -1; }
     const id = ++this.next;
+    let action: Action;
+    try { action = JSON.parse(body) as Action; }
+    catch {
+      this.results.set(id, '{"error":"无效请求"}');
+      return id;
+    }
+    const poll = action?.op === 'terminal_read' || action?.op === 'terminal_close';
     this.pending++;
-    this.dispatch(body).then((result: string) => {
+    if (poll) { this.polling++; }
+    this.dispatch(body, action).then((result: string) => {
       this.results.set(id, result);
     }).catch(() => {
       this.results.set(id, '{"error":"操作未完成，请检查目录授权并重试"}');
-    }).finally(() => { this.pending--; });
+    }).finally(() => {
+      this.pending--;
+      if (poll) { this.polling--; }
+    });
     return id;
   }
   // Keep individual synchronous ArkWeb bridge calls small even for large diffs.

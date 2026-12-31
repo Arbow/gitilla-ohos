@@ -494,6 +494,7 @@ fn main() {
         journal::dispatch(root, writable, request, &mut next)
     })();
     let mut reply = match result {
+        Ok(data) if data.get("pendingPull") == Some(&Value::Bool(true)) => json!({"data":data["message"]}),
         Ok(data) => json!({"data":data}),
         Err(error) => json!({"error":error}),
     };

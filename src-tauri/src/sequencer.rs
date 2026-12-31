@@ -89,7 +89,7 @@ fn state_path(root: &Path, name: &str) -> Result<std::path::PathBuf, String> {
         .into())
 }
 
-fn read_state(root: &Path) -> Result<CommitOperationState, String> {
+pub(crate) fn read_state(root: &Path) -> Result<CommitOperationState, String> {
     let kind = if state_path(root, "rebase-merge")?.exists()
         || state_path(root, "rebase-apply")?.exists()
     {

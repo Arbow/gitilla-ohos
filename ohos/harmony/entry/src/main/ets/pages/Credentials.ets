@@ -41,6 +41,10 @@ export class Credentials {
     }
   }
   static async forget(url: string, user: string, namespace:string='https-v1'): Promise<void> {
-    await asset.remove(await Credentials.key(url,user,namespace));
+    const attrs = await Credentials.key(url,user,namespace);
+    try { await asset.remove(attrs); }
+    catch (e) {
+      if ((e as BusinessError).code !== asset.ErrorCode.NOT_FOUND) { throw new Error('credential removal failed'); }
+    }
   }
 }

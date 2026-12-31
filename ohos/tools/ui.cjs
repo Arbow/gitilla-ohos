@@ -50,10 +50,14 @@ w.HTMLDialogElement.prototype.close = function () {
 };
 
 const journals = new Map();
+const undos = [];
+cp.execFileSync("git", ["-C", other, "config", "user.name", "Second"]);
+cp.execFileSync("git", ["-C", other, "config", "user.email", "other@example.invalid"]);
 w.graphHost = {
   start(s) {
     const req = JSON.parse(s),
       k = id++;
+    if (req.op === "repository_undo") undos.push({path:req.path, email:req.email});
     if (req.op === "platform" && ["openrouter","deepseek","zen"].includes(req.provider)) {
       assert.equal(req.action, "status");
       results.set(k, JSON.stringify({data:false}));
@@ -342,6 +346,17 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     w.document.querySelector(".project:not([hidden]) .composer input").value,
     "",
   );
+  for (let n=0;n<120 && !w.document.querySelector(".account-selector-identity")?.textContent.includes("other@example.invalid");n++) await pause();
+  assert.match(w.document.querySelector(".account-selector-identity").textContent,/other@example.invalid/);
+  const count = undos.length;
+  w.dispatchEvent(new w.CustomEvent("gitilla:undo", {detail:{path:repo,kind:"tag"}}));
+  for (let n=0;n<150 && undos.length===count;n++) await pause();
+  assert.equal(undos.length,count+1);
+  assert.deepEqual(undos.at(-1),{path:repo,email:"test@example.invalid"});
+  for (let n=0;n<150 && git("tag","-l","ui-test");n++) await pause();
+  assert.equal(git("tag","-l","ui-test"),"");
+  await wait(".project[hidden] .undo-redo:enabled");
+  console.log("PASS: background toast undo uses the originating tab identity");
   w.document.querySelector(".repository-tab").click();
   await pause();
   assert.equal(

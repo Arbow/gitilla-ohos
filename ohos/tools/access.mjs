@@ -85,12 +85,15 @@ const Host = Function(
     getPreferencesSync: () => ({
       getSync: (k, fallback) => prefs.get(k) ?? fallback,
       putSync: (k, v) => prefs.set(k, v),
+      deleteSync: k => prefs.delete(k),
+      getAllSync: () => Object.fromEntries(prefs),
       flush: async () => {},
     }),
   },
   credentials,
   {
     async request(p, m, home, body) {
+      if (hold && (m.startsWith("terminal_read") || m === "workspace")) await hold;
       if (m.startsWith("terminal_")) {
         mode = m;
         return JSON.stringify({ data: true });
@@ -121,6 +124,7 @@ const Host = Function(
     },
   },
 );
+let hold;
 let app = new Host({});
 async function call(op, path, extra = {}) {
   const id = app.start(JSON.stringify({ op, path, ...extra }));
@@ -204,6 +208,23 @@ assert.equal((await call("repository_undo_state", repo, { journal: "spoof" })).d
 assert.deepEqual(await call("commit", repo), { data: true });
 assert.equal(visited, 2);
 console.log("PASS: native session isolation and rejection of page-supplied journals");
+// Delay native completion so a picker transition overlaps real Host counters.
+let resume;
+hold = new Promise(resolve => {resume = resolve;});
+let pending = call("terminal_read", repo, {id: 1});
+const switched = await call("switch_space", root);
+resume();
+assert.deepEqual(switched.data?.paths, [repo]);
+assert.equal((await pending).data, true);
+hold = new Promise(resolve => {resume = resolve;});
+pending = call("stage", repo);
+const blocked = await call("choose");
+resume();
+assert.ok(blocked.error);
+await pending;
+hold = undefined;
+console.log("PASS: terminal poll allows workspace switch, in-flight stage still blocks it");
+
 const fakeKey = "-----BEGIN " + "TEST " + ["PRIVATE", "KEY-----"].join(" ");
 fs.lstatSync = () => ({ isFile: () => true, size: fakeKey.length });
 fs.readTextSync = () => fakeKey;
@@ -223,3 +244,35 @@ assert.equal(stored, "");
 response = [];
 assert.ok((await call("fetch", repo, { ...ssh, fingerprint: "test-pin" })).error);
 console.log("PASS: SSH native key selection only after fingerprint entry, cancel, passphrase isolation");
+
+const handle = "key:" + ssh.url;
+prefs.set(handle, "file://docs/mock");
+let revocations = 0;
+share.revokePermission = async () => { revocations++; throw new Error("expired grant"); };
+share.checkPersistentPermission = async () => [false];
+assert.deepEqual(await call("forget_key", repo, ssh), {data:true});
+assert.equal((await call("key_status", repo, ssh)).data, false);
+prefs.set(handle, "file://docs/mock");
+prefs.set("key:shared", "file://docs/mock");
+assert.deepEqual(await call("forget_key", repo, ssh), {data:true});
+assert.equal(revocations, 1);
+prefs.delete("key:shared");
+prefs.set(handle, "file://docs/mock");
+share.checkPersistentPermission = async () => [true];
+assert.match((await call("forget_key", repo, ssh)).warning, /无法确认/);
+assert.equal(prefs.has(handle),false);
+prefs.set(handle, "file://docs/mock");
+credentials.forget = async () => { throw new Error("locked"); };
+assert.ok((await call("forget_key", repo, ssh)).error);
+assert.equal(prefs.has(handle),true);
+console.log("PASS: expired/shared SSH grants, uncertain revoke warning and retry after secret removal failure");
+
+const assetCode = readFileSync("harmony/entry/src/main/ets/pages/Credentials.ets","utf8")
+  .replace(/^import .*$/gm, "").replace("export class Credentials","class Credentials");
+const asset = { ErrorCode:{NOT_FOUND:42}, remove:async()=>{throw {code:42};} };
+const Credentials = Function("asset",stripTypeScriptTypes(assetCode)+";return Credentials")(asset);
+Credentials.key = async () => new Map();
+await Credentials.forget("https://example.invalid","qa");
+asset.remove = async () => {throw {code:43};};
+await assert.rejects(() => Credentials.forget("https://example.invalid","qa"));
+console.log("PASS: Asset NOT_FOUND is idempotent, other deletion errors propagate");

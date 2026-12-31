@@ -9,7 +9,8 @@ import "./RepositoryDialogs.css";
 type SquashPreview = { commits: { id: string; subject: string }[]; summary: string; description: string; head: string; branch: string | null; descendants: number; pushed: string[] };
 
 /** Squash: one commit into its parent, or consecutive commits into one, with an editable message. */
-export default function SquashDialog({ commitIds, repositoryPath, busy, operation, onBusyChange, onClose, onRefresh, onSquashed }: {
+export default function SquashDialog({ commitIds, repositoryPath, identity, busy, operation, onBusyChange, onClose, onRefresh, onSquashed }: {
+  identity?: { author: string; email: string };
   commitIds: string[]; repositoryPath: string; busy: boolean; operation: { current: boolean };
   onBusyChange: (busy: boolean) => void; onClose: () => void; onRefresh: () => void; onSquashed: (id: string) => void;
 }) {
@@ -35,10 +36,11 @@ export default function SquashDialog({ commitIds, repositoryPath, busy, operatio
   return <dialog ref={dialog} className="git-dialog reword-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); if (!operation.current) onClose(); }} onKeyDown={(event) => event.stopPropagation()}>
     <form aria-busy={busy || !preview} onSubmit={async (event) => {
       event.preventDefault(); if (operation.current || busy || !preview) return;
+      if (identity && (!identity.author || !identity.email)) { setError(t("accounts.addInSettings")); return; }
       operation.current = true; onBusyChange(true); setError("");
       let squashed: string | null = null;
       try {
-        const result = await invoke<{ id: string; head: string }>("repository_squash", { path: repositoryPath, commitIds: preview.commits.map((commit) => commit.id), summary, description, expectedHead: preview.head, confirmed: pushed.length > 0 });
+        const result = await invoke<{ id: string; head: string }>("repository_squash", { ...identity, path: repositoryPath, commitIds: preview.commits.map((commit) => commit.id), summary, description, expectedHead: preview.head, confirmed: pushed.length > 0 });
         squashed = result.id;
       } catch (cause) { setError(String(cause)); }
       finally { operation.current = false; onBusyChange(false); onRefresh(); }

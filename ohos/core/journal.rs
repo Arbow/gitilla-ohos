@@ -61,7 +61,21 @@ fn record(j: &Journal, p: &Path, r: Request) -> Result<Value> {
         "tag_delete" => Action::new("tag-delete", &r.target, Checkout),
         "stash_save" => Action::stash(&r.summary, (!r.paths.is_empty()).then(|| r.paths.clone())),
         "stash_drop" => Action::new("stash-drop", &r.id, Soft),
-        "pull" => Action::new("pull", format!("{}/{}", r.remote, r.target), Keep),
+        "pull" => {
+            let act = Action::new("pull", format!("{}/{}", r.remote, r.target), Keep);
+            return j.record(
+                p,
+                act,
+                || run(p, true, r),
+                |v| {
+                    if v["pendingPull"] == true {
+                        Outcome::Pending
+                    } else {
+                        Outcome::Done
+                    }
+                },
+            );
+        }
         "merge_ff" => Action::new("merge", &r.target, Keep),
         "reset" if r.confirm => {
             if !r.email.is_empty() {
