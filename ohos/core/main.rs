@@ -47,6 +47,7 @@ mod activity;
 mod commit;
 #[path = "../../src-tauri/src/commit_details.rs"]
 mod commit_details;
+mod compose;
 #[path = "../../src-tauri/src/diagnostics.rs"]
 mod diagnostics;
 #[path = "../../src-tauri/src/diff.rs"]
@@ -114,6 +115,7 @@ struct Request {
     allow_large: bool,
     action: String,
     kind: String,
+    groups: Vec<compose::Group>,
     ids: Vec<String>,
     branches: Vec<actions::Selected>,
     mainline: Option<usize>,
@@ -150,6 +152,8 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         return Err("无效提交".into());
     }
     match r.op.as_str() {
+        "ai_context" if !r.id.is_empty() || r.action == "message" => compose::run(path, &r),
+        "ai_context" | "compose" if writable => compose::run(path, &r),
         "repository_file" if writable || r.action == "read" => Ok(json!(files::file_action(
             path,
             &r.file,
@@ -187,11 +191,29 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         "stash_remove_file" if writable && !r.id.is_empty() => {
             Ok(json!(stash::remove_stash_file(path, &r.id, &r.file)?))
         }
-        "find_file"=>{
-          let out=repository::git(path,&["ls-files","-z","--cached","--others","--exclude-standard"])?;
-          if !out.status.success(){return Err("无法列出仓库文件".into())}
-          let q=r.query.to_lowercase();
-          Ok(json!(out.stdout.split(|b|*b==0).filter_map(|b|std::str::from_utf8(b).ok()).filter(|s|!s.is_empty()&&s.to_lowercase().contains(&q)).take(200).collect::<Vec<_>>()))
+        "find_file" => {
+            let out = repository::git(
+                path,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                ],
+            )?;
+            if !out.status.success() {
+                return Err("无法列出仓库文件".into());
+            }
+            let q = r.query.to_lowercase();
+            Ok(json!(
+                out.stdout
+                    .split(|b| *b == 0)
+                    .filter_map(|b| std::str::from_utf8(b).ok())
+                    .filter(|s| !s.is_empty() && s.to_lowercase().contains(&q))
+                    .take(200)
+                    .collect::<Vec<_>>()
+            ))
         }
         "tree_check" => Ok(json!(true)),
         "tree_list" => linked::manage(path, &r),
@@ -452,6 +474,8 @@ fn main() {
                         | "stage"
                         | "unstage"
                         | "commit"
+                        | "ai_context"
+                        | "compose"
                         | "fetch"
                         | "pull"
                         | "push"

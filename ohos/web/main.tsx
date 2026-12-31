@@ -1,3 +1,4 @@
+import { Assistant } from "./assistant";
 import RewordDialog from "../../src/RewordDialog";
 import SquashDialog from "../../src/SquashDialog";
 import FileEditor, { FileDialog, type FileRequest, type FileDraft } from "../../src/FileEditor";
@@ -119,6 +120,7 @@ function Repo({
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [task, assist] = useState<"message" | "split" | "explain">();
   const [summary, setSummary] = useState("");
   const author = settings.current?.name || "",
     email = settings.current?.email || "";
@@ -467,6 +469,20 @@ function Repo({
   }
   return (
     <div className="project workspace-root" hidden={!active}>
+      {task && active && (
+        <Assistant
+          task={task}
+          path={path}
+          id={task === "explain" ? id : ""}
+          author={author}
+          email={email}
+          close={() => assist(undefined)}
+          apply={(s, d) => {
+            setSummary(s);
+            setDescription(d);
+          }}
+        />
+      )}
       <CommandPalette
         active={active && !busy}
         commands={commands}
@@ -720,7 +736,8 @@ function Repo({
               info ? (
                 <>
                   <div className="description">
-                    <strong>{info.subject}</strong>
+                    <strong>{info.subject}</strong>{" "}
+                    <button onClick={() => assist("explain")}>AI 解释</button>
                     <p>
                       {info.author} · {new Date(info.timestamp * 1000).toLocaleString()}
                     </p>
@@ -761,6 +778,18 @@ function Repo({
                   <Icon name="settings-2" />
                   设置提交账号
                 </button>
+              )}
+              {!!changes?.staged.length && (
+                <div className="ai-actions">
+                  <button disabled={busy} onClick={() => assist("message")}>
+                    AI 提交说明
+                  </button>
+                  {!amend && (
+                    <button disabled={busy} onClick={() => assist("split")}>
+                      拆分提交
+                    </button>
+                  )}
+                </div>
               )}
               <label className="amend">
                 <input type="checkbox" checked={!!amend} disabled={busy} onChange={toggleAmend} /> Amend{" "}

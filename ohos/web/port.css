@@ -661,3 +661,7 @@ dialog.cloud {width:min(720px,92vw);padding:20px}
 .cloud pre {white-space:pre-wrap;max-height:40vh;overflow:auto;user-select:text}
 .cloud textarea {background:var(--bg);color:inherit;border:1px solid var(--border);flex:1;min-height:64px}
 .cloud footer>input {flex:1;min-width:0}
+
+.ai-actions {display:flex;gap:10px}
+.ai-actions button {flex:1}
+.assistant textarea {padding:10px;font-family:monospace;resize:vertical}

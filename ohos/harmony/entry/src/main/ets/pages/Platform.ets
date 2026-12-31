@@ -1,7 +1,11 @@
 import { http } from '@kit.NetworkKit';
 import { Credentials } from './Credentials';
 
+interface ChatMessage {role:string;content:string}
+interface ChatReply {choices?:ChatChoice[]}
+interface ChatChoice {message?:ChatMessage}
 interface Options {
+  confirm?:boolean;model?:string;save?:boolean;
   provider?:string; host?:string; account?:string; token?:string;
   action?:string; query?:string; page?:number; project?:string;
   merge?:boolean;number?:number; text?:string; comment?:number;
@@ -95,7 +99,7 @@ export class Platform {
   static async request(route:Route,token:string):Promise<string>{
     const client=http.createHttp();
     const header:Headers={'User-Agent':'Gitilla-Harmony','Accept':'application/json','Content-Type':'application/json'};
-    if(token){header.Authorization=(route.url.indexOf('/api/v1/')>0?'token ':'Bearer ')+token;}
+    if(token){header.Authorization=(route.url.indexOf('/api/v1/')>0&&!route.url.startsWith('https://openrouter.ai/')?'token ':'Bearer ')+token;}
     try{
       const response=await client.request(route.url,{method:route.method||http.RequestMethod.GET,header:header,
         maxRedirects:0,usingCache:false,maxLimit:4194304,connectTimeout:10000,readTimeout:25000,
@@ -112,9 +116,36 @@ export class Platform {
       return (response.result as string)||'null';
     }finally{client.destroy();}
   }
+  static async assist(o:Options):Promise<string>{
+    const origin='https://openrouter.ai';
+    const scope='ai-v1';
+    if(o.action==='forget'){
+      await Credentials.forget(origin,'model',scope);
+      return '{"data":true}';
+    }
+    if(o.action==='status'){
+      const saved=await Credentials.read(origin,'model',true,scope);
+      return JSON.stringify({data:!!saved});
+    }
+    const model=o.model||'';
+    const content=o.text||'';
+    if(o.action!=='generate'||!o.confirm||!/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.:]+$/.test(model)||!content||content.length>80000){throw new Error('bad request');}
+    let key=(o.token||'').trim();
+    if(!key){key=await Credentials.read(origin,'model',false,scope);}
+    if(!key){return '{"error":"请填写 OpenRouter 密钥"}';}
+    const message:ChatMessage={role:'user',content:content};
+    const route:Route={url:origin+'/api/v1/chat/completions',method:http.RequestMethod.POST,
+      body:JSON.stringify({model:model,messages:[message],max_tokens:3000})};
+    const result=JSON.parse(await Platform.request(route,key)) as ChatReply;
+    const text=result.choices?.[0]?.message?.content;
+    if(!text){throw new Error('empty response');}
+    if(o.save&&o.token){await Credentials.save(origin,'model',key,scope);}
+    return JSON.stringify({data:text});
+  }
   static async run(raw:string):Promise<string>{
     try{
       const o=JSON.parse(raw) as Options;
+      if(o.provider==='openrouter'){return await Platform.assist(o);}
       const origin=Platform.origin(o);
       if(o.action==='logout'&&o.account){
         await Credentials.forget(origin,o.account,'platform-v1'+(o.provider==='github'?'':'-'+o.provider));

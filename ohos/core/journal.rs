@@ -47,6 +47,7 @@ fn record(j: &Journal, p: &Path, r: Request) -> Result<Value> {
         "repository_reword" => Action::new("reword", &r.summary, Soft),
         "repository_squash" => Action::new("squash", &r.summary, Soft),
         "stash_remove_file" => Action::new("stash-edit", &r.id, Soft).detail(&r.file),
+        "compose" => Action::new("commit", "拆分提交", Soft),
         "commit" => Action::new("commit", &r.summary, Soft),
         "amend" => Action::new("amend", &r.summary, Soft),
         "undo_commit" => Action::new("reset", "HEAD~1", Soft).detail("soft"),

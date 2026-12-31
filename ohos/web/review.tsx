@@ -9,7 +9,7 @@ type Item = {
   title?: string;
   display_title?: string;
   ref?: string;
-  status?: string;
+  status?: string | { name?: string };
   conclusion?: string;
   state?: string;
   pull_request?: unknown;
@@ -36,7 +36,7 @@ function number(r: Item) {
   return r.iid || r.number || r.id;
 }
 function state(r: Item) {
-  return r.conclusion || r.status || r.state;
+  return r.conclusion || (typeof r.status === "string" ? r.status : r.status?.name) || r.state;
 }
 export function Review({ project, back }: { project: Project; back: () => void }) {
   const { site, name } = project;

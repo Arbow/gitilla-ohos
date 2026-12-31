@@ -51,3 +51,14 @@ for(const provider of ['gitlab','forgejo']){
  assert.ok((await run('login',{...cfg,host:'example.org/bad',token:'fixture-key'})).error)
 }
 console.log('PASS: GitLab and Forgejo routing and credential isolation')
+
+const ai={provider:'openrouter',token:'test-token',model:'test/model',text:'fixture',save:true}
+const count=calls.length
+assert.ok((await run('generate',ai)).error)
+assert.equal(count,calls.length)
+response={choices:[{message:{content:'test'}}]}
+assert.equal((await run('generate',{...ai,confirm:true})).data,'test')
+assert.equal(calls.at(-1).header.Authorization,'Bearer test-token')
+assert.equal(calls.at(-1).url,'https://openrouter.ai/api/v1/chat/completions')
+assert.equal((await run('status',{provider:'openrouter'})).data,true)
+console.log('PASS: explicit AI opt-in, native request and isolated credentials')
