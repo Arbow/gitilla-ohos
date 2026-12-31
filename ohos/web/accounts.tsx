@@ -6,6 +6,7 @@ import { applyTheme, resolveTheme, systemDarkQuery } from "../../src/themes";
 import { readEditorPreferences, codeStyleProperties } from "../../src/editorPreferences";
 import { readPanelPreferences } from "../../src/panelPreferences";
 import { readZoom, setAppliedZoom } from "../../src/zoom";
+import { AISettings } from "./providers";
 import { invoke } from "./bridge";
 
 export function load(key: string) {
@@ -169,9 +170,11 @@ export function useSettings(path: string, locked: boolean) {
         remember("editor", JSON.stringify(v));
       }}
       host={{
+        ai: <AISettings />,
         supports: (id) =>
           id.startsWith("graph-") ||
           [
+            "platform-ai",
             "theme",
             "language",
             "zoom",

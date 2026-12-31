@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { load, remember } from "./accounts";
+import { useProvider, ProviderPicker } from "./providers";
 import { invoke } from "./bridge";
 type Snapshot = { text: string; files: string[]; branch?: string; head?: string; tree?: string };
 type Group = { summary: string; files: string[] };
@@ -52,21 +52,18 @@ export function Assistant({
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     secret = useRef<HTMLInputElement>(null);
-  const [model, select] = useState(() => load("assistant.model") || "openai/gpt-4o-mini"),
-    [save, toggle] = useState(false),
-    [saved, status] = useState(false);
+  const config = useProvider();
+  const { service, provider, model, saved, status } = config;
+  const [save, toggle] = useState(false);
   const [snap, ready] = useState<Snapshot>(),
     [input, edit] = useState(""),
     [result, set] = useState(""),
     [error, warn] = useState(""),
     [busy, lock] = useState(false);
   const assist = <T,>(action: string, args: object = {}) =>
-    invoke<T>("platform", { provider: "openrouter", action, ...args });
+    invoke<T>("platform", { provider, action, ...args });
   useEffect(() => {
     ref.current?.showModal();
-    assist<boolean>("status")
-      .then(status)
-      .catch(() => {});
     invoke<Snapshot>("ai_context", { path, id, action: task })
       .then((c) => {
         ready(c);
@@ -87,9 +84,15 @@ export function Assistant({
     const token = secret.current?.value || "";
     if (secret.current) secret.current.value = "";
     try {
-      const text = await assist<string>("generate", { text: input, model, save, token, confirm: true });
+      const text = await assist<string>("generate", {
+        text: input,
+        model: model.trim(),
+        save,
+        token,
+        confirm: true,
+      });
       if (save && token) status(true);
-      remember("assistant.model", model);
+
       set(task === "split" ? JSON.stringify(parse(text, snap.files), null, 2) : text.trim());
     } catch (e) {
       warn(String(e));
@@ -139,13 +142,22 @@ export function Assistant({
         </button>
       </header>
       <fieldset disabled={busy}>
+        <ProviderPicker
+          value={config}
+          reset={() => {
+            toggle(false);
+            warn("");
+            set("");
+            if (secret.current) secret.current.value = "";
+          }}
+        />
         <footer>
-          <input aria-label="模型" value={model} onChange={(e) => select(e.target.value)} />
           <input
+            key={provider}
             ref={secret}
             type="password"
             autoComplete="new-password"
-            placeholder={saved ? "留空使用已保存的密钥" : "OpenRouter API 密钥"}
+            placeholder={saved ? "留空使用已保存的密钥" : service.name + " API 密钥"}
           />
         </footer>
         <footer>
@@ -153,24 +165,13 @@ export function Assistant({
             <input type="checkbox" checked={save} onChange={(e) => toggle(e.target.checked)} />
             成功后在系统凭据保存新密钥
           </label>
-          {saved && (
-            <button
-              onClick={() =>
-                assist("forget")
-                  .then(() => status(false))
-                  .catch((e) => warn(String(e)))
-              }
-            >
-              移除密钥
-            </button>
-          )}
         </footer>
         <p>
-          以下内容将发给 OpenRouter 和所选模型提供商，可能产生费用。差异最多取前 24,000
+          以下内容将发给 {service.name}，模型为 {model}，可能产生费用。差异最多取前 24,000
           字符，请先检查并移除敏感内容。
         </p>
         <textarea rows={8} aria-label="待发送内容" value={input} onChange={(e) => edit(e.target.value)} />
-        <button disabled={!snap || !input || !model} onClick={send}>
+        <button disabled={!snap || !input || !model.trim() || config.pending} onClick={send}>
           {busy ? "处理中…" : "确认发送并生成"}
         </button>
         {result && (

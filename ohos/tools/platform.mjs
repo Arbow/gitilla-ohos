@@ -138,3 +138,27 @@ assert.equal((await run("status", { provider: "openrouter" })).data, true);
 console.log(
   "PASS: explicit AI opt-in, native request and isolated credentials",
 );
+for (const [provider,model,url] of [
+ ["deepseek","deepseek-flash","https://api.deepseek.com/chat/completions"],
+ ["zen","deepseek-v4-pro","https://opencode.ai/inference/openai/v1/chat/completions"]
+]){
+ const o={provider,model,confirm:true,text:"test",save:true}
+ assert.equal((await run("status",{provider})).data,false)
+ const before=calls.length
+ assert.ok((await run("generate",o)).error)
+ assert.ok((await run("generate",{...o,token:"key",model:"other/vendor"})).error)
+ assert.equal(calls.length,before)
+ status=401
+ assert.ok((await run("generate",{...o,token:"bad"})).error)
+ assert.equal((await run("status",{provider})).data,false)
+ status=200
+ assert.equal((await run("generate",{...o,host:"other.invalid",token:"fixture-"+provider})).data,"test")
+ assert.equal((await run("generate",o)).data,"test")
+ assert.equal(calls.at(-1).url,url)
+ assert.equal(calls.at(-1).header.Authorization,"Bearer fixture-"+provider)
+ assert.equal(JSON.parse(calls.at(-1).extraData).model,model)
+}
+await run("forget",{provider:"zen"})
+assert.equal((await run("status",{provider:"zen"})).data,false)
+for(const provider of ["openrouter","deepseek"])assert.equal((await run("status",{provider})).data,true)
+console.log("PASS: DeepSeek and OpenCode Zen routes, model validation, provider isolation and revocation")

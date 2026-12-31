@@ -102,7 +102,7 @@ export class Platform {
     if(token){header.Authorization=(route.url.indexOf('/api/v1/')>0&&!route.url.startsWith('https://openrouter.ai/')?'token ':'Bearer ')+token;}
     try{
       const response=await client.request(route.url,{method:route.method||http.RequestMethod.GET,header:header,
-        maxRedirects:0,usingCache:false,maxLimit:4194304,connectTimeout:10000,readTimeout:25000,
+        maxRedirects:0,usingCache:false,maxLimit:4194304,connectTimeout:10000,readTimeout:route.url.endsWith('/chat/completions')?120000:25000,
         expectDataType:http.HttpDataType.STRING,extraData:route.body});
       const status=response.responseCode;
       if(status===302&&route.plain&&route.url.startsWith('https://api.github.com/')){
@@ -117,7 +117,11 @@ export class Platform {
     }finally{client.destroy();}
   }
   static async assist(o:Options):Promise<string>{
-    const origin='https://openrouter.ai';
+    const router=o.provider==='openrouter';
+    const deep=o.provider==='deepseek';
+    if(!router&&!deep&&o.provider!=='zen'){throw new Error('unknown AI service');}
+    const origin=router?'https://openrouter.ai':deep?'https://api.deepseek.com':'https://opencode.ai';
+    const endpoint=router?'/api/v1/chat/completions':deep?'/chat/completions':'/inference/openai/v1/chat/completions';
     const scope='ai-v1';
     if(o.action==='forget'){
       await Credentials.forget(origin,'model',scope);
@@ -129,23 +133,25 @@ export class Platform {
     }
     const model=o.model||'';
     const content=o.text||'';
-    if(o.action!=='generate'||!o.confirm||!/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.:]+$/.test(model)||!content||content.length>80000){throw new Error('bad request');}
+    const valid=router?/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.:]+$/.test(model):/^[a-zA-Z0-9][-a-zA-Z0-9_.:]*$/.test(model);
+    if(!valid||model.length>160){return '{"error":"请检查所选供应商的模型 ID"}';}
+    if(o.action!=='generate'||o.confirm!==true||!content||content.length>80000){throw new Error('bad request');}
     let key=(o.token||'').trim();
     if(!key){key=await Credentials.read(origin,'model',false,scope);}
-    if(!key){return '{"error":"请填写 OpenRouter 密钥"}';}
+    if(!key){return '{"error":"请填写所选供应商的 API 密钥"}';}
     const message:ChatMessage={role:'user',content:content};
-    const route:Route={url:origin+'/api/v1/chat/completions',method:http.RequestMethod.POST,
+    const route:Route={url:origin+endpoint,method:http.RequestMethod.POST,
       body:JSON.stringify({model:model,messages:[message],max_tokens:3000})};
     const result=JSON.parse(await Platform.request(route,key)) as ChatReply;
     const text=result.choices?.[0]?.message?.content;
-    if(!text){throw new Error('empty response');}
+    if(typeof text!=='string'||!text.trim()){throw new Error('empty response');}
     if(o.save&&o.token){await Credentials.save(origin,'model',key,scope);}
     return JSON.stringify({data:text});
   }
   static async run(raw:string):Promise<string>{
     try{
       const o=JSON.parse(raw) as Options;
-      if(o.provider==='openrouter'){return await Platform.assist(o);}
+      if(o.provider==='openrouter'||o.provider==='deepseek'||o.provider==='zen'){return await Platform.assist(o);}
       const origin=Platform.origin(o);
       if(o.action==='logout'&&o.account){
         await Credentials.forget(origin,o.account,'platform-v1'+(o.provider==='github'?'':'-'+o.provider));

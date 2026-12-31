@@ -150,6 +150,7 @@ export default function ThemeSettings({ host, open, onClose, selected, onChange,
   supports: (id: string) => boolean;
   pages?: Partial<Record<SettingsSection, ReactNode>>;
   accountsFooter?: ReactNode;
+  ai?: ReactNode;
   unavailable: string;
 }; open: boolean; onClose: () => void; selected: ThemePreference; onChange: (id: ThemePreference) => void; editorPreferences: EditorPreferences; onEditorPreferencesChange: (value: EditorPreferences) => void; panelPreferences?: PanelPreferences; onPanelPreferencesChange?: (value: PanelPreferences) => void; gitAccounts?: GitAccount[]; onGitAccountsChange?: (accounts: GitAccount[]) => void; currentGitAccount?: RepositoryGitAccount | null; repositoryPaths?: string[]; initialSection?: SettingsSection; zoom?: number; onZoomChange?: (value: number) => void; onOpenWhatsNew?: () => void }) {
   const { t, language, setLanguage, message } = useI18n();
@@ -320,6 +321,15 @@ export default function ThemeSettings({ host, open, onClose, selected, onChange,
     { id: "accounts", section: "accounts", title: "accounts.title", description: "settings.accounts.description", keywords: "settings.accounts.keywords", control: <button type="button" className="settings-button" onClick={() => { setQuery(""); setSection("accounts"); }}>{t("accounts.manage")}</button> },
     { id: "credentials", section: "credentials", title: "settings.credentials.label", description: "settings.credentials.description", keywords: "settings.credentials.keywords", control: <button type="button" className="settings-button" onClick={() => { setQuery(""); setSection("credentials"); }}>{t("settings.credentials.manage")}</button> },
   ];
+  if (host?.ai) {
+    const first = rows.findIndex(row => row.id === "git-aiProvider");
+    const last = rows.findIndex(row => row.id === "commit-explanation-cache");
+    if (first >= 0 && last >= first) rows.splice(first, last - first + 1, {
+      id: "platform-ai", section: "git", title: "settings.git.aiProvider",
+      description: "settings.git.aiProviderDescription", keywords: "settings.git.aiProviderKeywords",
+      wide: true, control: host.ai,
+    });
+  }
   const searching = query.trim() !== "";
   const matches = searching ? rows.filter((row) => matchesSearch(query, [t(row.title), t(row.description), t(row.keywords), t(settingsSections.find((item) => item.id === row.section)!.label)])) : [];
   const count = (id: SettingsSection) => matches.filter((row) => row.section === id).length;
