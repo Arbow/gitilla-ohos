@@ -96,107 +96,113 @@ export function Browser({ close, clone }: { close: () => void; clone?: (project:
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!busy && !item) close();
       }}
     >
-      <header>
-        <strong>远程仓库</strong>
-        <button disabled={busy} onClick={close}>
-          关闭
-        </button>
-      </header>
-      <fieldset disabled={busy}>
-        <footer>
-          <select
-            value={provider}
-            onChange={(e) => {
-              const p = e.target.value;
-              select(
-                p,
-                p === "github"
-                  ? "github.com"
-                  : load("host:" + p) || (p === "gitlab" ? "gitlab.com" : "codeberg.org"),
-              );
-            }}
-          >
-            <option value="github">GitHub</option>
-            <option value="gitlab">GitLab</option>
-            <option value="forgejo">Forgejo</option>
-          </select>
-          <span>https://</span>
-          <input
-            aria-label="服务主机"
-            value={host}
-            readOnly={provider === "github"}
-            onChange={(e) => select(provider, e.target.value.trim().toLowerCase())}
-          />
-        </footer>
-        {account ? (
-          <footer>
-            <b>{account}</b>
-            <button onClick={() => run("logout")}>移除账号凭据</button>
-          </footer>
-        ) : (
-          <details>
-            <summary>连接账号 · 浏览私有仓库</summary>
-            <p>令牌经验证后保存在本机系统凭据中。也可直接搜索公开仓库。</p>
+      {item ? (
+        <Review project={item} back={() => inspect(undefined)} />
+      ) : (
+        <>
+          {" "}
+          <header>
+            <strong>远程仓库</strong>
+            <button disabled={busy} onClick={close}>
+              关闭
+            </button>
+          </header>
+          <fieldset disabled={busy}>
             <footer>
-              <input autoComplete="new-password" type="password" ref={key} placeholder="个人访问令牌" />
-              <button onClick={() => run("login")}>验证并保存</button>
+              <select
+                value={provider}
+                onChange={(e) => {
+                  const p = e.target.value;
+                  select(
+                    p,
+                    p === "github"
+                      ? "github.com"
+                      : load("host:" + p) || (p === "gitlab" ? "gitlab.com" : "codeberg.org"),
+                  );
+                }}
+              >
+                <option value="github">GitHub</option>
+                <option value="gitlab">GitLab</option>
+                <option value="forgejo">Forgejo</option>
+              </select>
+              <span>https://</span>
+              <input
+                aria-label="服务主机"
+                value={host}
+                readOnly={provider === "github"}
+                onChange={(e) => select(provider, e.target.value.trim().toLowerCase())}
+              />
             </footer>
-          </details>
-        )}
-        <footer>
-          <input
-            autoFocus
-            value={q}
-            placeholder={account ? "留空列出个人和组织仓库" : "按名称搜索公开仓库"}
-            onChange={(e) => {
-              search(e.target.value);
-              list([]);
-              at(1);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") run("repos");
-            }}
-          />
-          <button className="primary" onClick={() => run("repos")}>
-            {q ? "搜索" : "加载仓库"}
-          </button>
-        </footer>
-        <div className="results">
-          {repos.map((r) => {
-            const project = { site, name: r.full_name };
-            return (
-              <footer key={r.full_name}>
-                <div>
-                  <strong>{r.full_name}</strong>
-                  {r.private && " · 私有"}
-                  <p>{r.description}</p>
-                </div>
-                <div>
-                  <button onClick={() => inspect(project)}>详情</button>
-                  {clone && <button onClick={() => clone(project)}>克隆</button>}
-                </div>
+            {account ? (
+              <footer>
+                <b>{account}</b>
+                <button onClick={() => run("logout")}>移除账号凭据</button>
               </footer>
-            );
-          })}
-        </div>
-        <footer>
-          <button disabled={page <= 1} onClick={() => run("repos", page - 1)}>
-            上一页
-          </button>
-          <span>{busy ? "加载中…" : "第 " + page + " 页"}</span>
-          <button
-            disabled={repos.length < 30 || (provider === "github" && !account && !q)}
-            onClick={() => run("repos", page + 1)}
-          >
-            下一页
-          </button>
-        </footer>
-      </fieldset>
-      {error && <p role="alert">{error}</p>}
-      {item && <Review project={item} back={() => inspect(undefined)} />}
+            ) : (
+              <details>
+                <summary>连接账号 · 浏览私有仓库</summary>
+                <p>令牌经验证后保存在本机系统凭据中。也可直接搜索公开仓库。</p>
+                <footer>
+                  <input autoComplete="new-password" type="password" ref={key} placeholder="个人访问令牌" />
+                  <button onClick={() => run("login")}>验证并保存</button>
+                </footer>
+              </details>
+            )}
+            <footer>
+              <input
+                autoFocus
+                value={q}
+                placeholder={account ? "留空列出个人和组织仓库" : "按名称搜索公开仓库"}
+                onChange={(e) => {
+                  search(e.target.value);
+                  list([]);
+                  at(1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") run("repos");
+                }}
+              />
+              <button className="primary" onClick={() => run("repos")}>
+                {q ? "搜索" : "加载仓库"}
+              </button>
+            </footer>
+            <div className="results">
+              {repos.map((r) => {
+                const project = { site, name: r.full_name };
+                return (
+                  <footer key={r.full_name}>
+                    <div>
+                      <strong>{r.full_name}</strong>
+                      {r.private && " · 私有"}
+                      <p>{r.description}</p>
+                    </div>
+                    <div>
+                      <button onClick={() => inspect(project)}>详情</button>
+                      {clone && <button onClick={() => clone(project)}>克隆</button>}
+                    </div>
+                  </footer>
+                );
+              })}
+            </div>
+            <footer>
+              <button disabled={page <= 1} onClick={() => run("repos", page - 1)}>
+                上一页
+              </button>
+              <span>{busy ? "加载中…" : "第 " + page + " 页"}</span>
+              <button
+                disabled={repos.length < 30 || (provider === "github" && !account && !q)}
+                onClick={() => run("repos", page + 1)}
+              >
+                下一页
+              </button>
+            </footer>
+          </fieldset>
+          {error && <p role="alert">{error}</p>}
+        </>
+      )}
     </dialog>
   );
 }

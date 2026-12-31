@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Project } from "./platform";
 
 type Item = {
@@ -51,7 +51,7 @@ export function Review({ project, back }: { project: Project; back: () => void }
     [text, draft] = useState(""),
     [edit, change] = useState<number>();
   const [pending, ask] = useState<{ action: string; label: string; id?: number }>();
-  const ref = useRef<HTMLDialogElement>(null);
+
   const runs = tab === "runs";
   const tabs = [
     ["issues", "议题"],
@@ -99,7 +99,6 @@ export function Review({ project, back }: { project: Project; back: () => void }
     }
   }
   useEffect(() => {
-    ref.current?.showModal();
     load();
   }, []);
   async function read(id: number) {
@@ -115,14 +114,7 @@ export function Review({ project, back }: { project: Project; back: () => void }
   }
   const visible = data.filter((x) => tab !== "issues" || !x.pull_request);
   return (
-    <dialog
-      className="sync-dialog cloud"
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy && !pending) back();
-      }}
-    >
+    <section className="cloud-review">
       <header>
         <strong>{name}</strong>
         <button disabled={busy || !!pending} onClick={back}>
@@ -289,6 +281,6 @@ export function Review({ project, back }: { project: Project; back: () => void }
         )}
       </fieldset>
       {error && <p role="alert">{error}</p>}
-    </dialog>
+    </section>
   );
 }

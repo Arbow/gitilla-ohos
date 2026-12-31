@@ -26,6 +26,7 @@ import { canFastForward, readGraphVisibility } from "../../src/graph";
 import { Menu } from "./bridge";
 import { toWindowPoint } from "../../src/zoom";
 import { invoke } from "./bridge";
+import { Workflows } from "./workflows";
 import { Browser, type Project } from "./platform";
 import { Create } from "./create";
 import "../../src/themes.css";
@@ -860,6 +861,7 @@ function Repo({
 }
 
 function App() {
+  const [flow, automation] = useState(false);
   const [panel, showPanel] = useState<"groups" | "trees" | "spaces">();
   const [workspace, setWorkspace] = useState<Workspace>();
   const [path, selectPath] = useState("");
@@ -978,6 +980,7 @@ function App() {
   }, []);
   return (
     <>
+      {flow && path && <Workflows key={path} path={path} close={() => automation(false)} />}
       {settings.dialog}
       {panel === "spaces" && workspace && (
         <Spaces
@@ -1138,6 +1141,13 @@ function App() {
             <div className="create-actions">
               <button disabled={locked || pending} onClick={() => showPanel("groups")}>
                 分组与同步
+              </button>
+              <button
+                aria-label="自动化"
+                disabled={!path || locked || pending}
+                onClick={() => automation(true)}
+              >
+                自动化
               </button>
               {workspace.parent && (
                 <button disabled={locked || pending || !path} onClick={() => showPanel("trees")}>

@@ -323,7 +323,7 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
             actions::run(path, &r)
         }
         _ if writable && actions::WRITES.contains(&r.op.as_str()) => actions::run(path, &r),
-        "identity" | "sync_info" | "lease_info" => sync::run(path, &r),
+        "identity" | "sync_info" | "lease_info" | "workflow_tip" => sync::run(path, &r),
         _ if writable => sync::run(path, &r),
         _ => Err("只读仓库或操作不可用".into()),
     }

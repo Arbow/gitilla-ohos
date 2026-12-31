@@ -375,6 +375,10 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
     if op == "identity" {
         return Ok(json!({"name":config(p,"user.name")?,"email":config(p,"user.email")?}));
     }
+    if op == "workflow_tip" {
+        clean(p)?;
+        return Ok(json!(read(p, &["rev-parse", "--verify", "HEAD"])?));
+    }
     if op == "sync_info" {
         return info(p);
     }

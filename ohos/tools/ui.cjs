@@ -279,6 +279,30 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   assert(w.document.querySelector(".collection").textContent.includes("请指定远程地址"));
   assert(git("rev-parse", "refs/remotes/origin/main"));
   (await wait(".collection header button")).click();
+  await pause()
+  const choose=async label=>{
+    for(let n=0;n<140;n++){
+      const el=Array.from(w.document.querySelectorAll(".flow button")).find(x=>x.textContent===label&&!x.disabled)
+      if(el){el.click();await pause();return}
+      await pause()
+    }
+    throw Error(label+' '+w.document.querySelector(".flow")?.textContent)
+  }
+  ;(await wait('[aria-label="自动化"]:not(:disabled)')).click()
+  await wait(".flow")
+  await choose("移除")
+  const step=w.document.querySelector(".flow footer:nth-of-type(2) select")
+  step.value="tag_create";step.dispatchEvent(new w.Event("change",{bubbles:true}))
+  type(await wait('.flow [placeholder="标签名"]'),"qa-flow")
+  await pause()
+  await choose('保存同名流程')
+  await choose('预览执行')
+  assert(!git("tag","-l","qa-flow"))
+  await choose('确认执行')
+  for(let n=0;n<120&&!git("tag","-l","qa-flow");n++) await pause()
+  assert.equal(git("tag","-l","qa-flow"),"qa-flow")
+  await choose("关闭")
+  console.log("PASS: workflow preview, save and native tag execution")
   console.log("PASS: group persistence and sequential batch fetch, per-repo failures");
   console.log("PASS: command palette, independent tabs, draft preservation and close");
   console.log("PASS: remote configuration, push confirmation and transient credential");
