@@ -652,3 +652,12 @@ dialog.cloud {width:min(720px,92vw);padding:20px}
 .cloud footer button,.cloud .results footer div:last-child {flex-shrink:0}
 .cloud button {margin:2px}
 .cloud pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.6 var(--mono);max-height:45vh;overflow:auto}
+
+.sync-dialog.cloud {width:min(720px,90vw);overflow-wrap:anywhere}
+.cloud header,.cloud .results footer {padding:10px 0;border-bottom:1px solid var(--border)}
+.cloud fieldset {margin-top:14px}
+.cloud .results {max-height:45vh;overflow:auto}
+.cloud .results footer>div:last-child {display:flex;flex-shrink:0;gap:6px}
+.cloud pre {white-space:pre-wrap;max-height:40vh;overflow:auto;user-select:text}
+.cloud textarea {background:var(--bg);color:inherit;border:1px solid var(--border);flex:1;min-height:64px}
+.cloud footer>input {flex:1;min-width:0}

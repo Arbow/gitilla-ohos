@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Review } from "./review";
 import { load, remember } from "./accounts";
 import { invoke } from "./bridge";
 
@@ -8,15 +9,8 @@ export function api<T>(site: Site, action: string, params: object = {}) {
   return invoke<T>("platform", { ...site, action, ...params });
 }
 type Source = { full_name: string; description: string | null; private: boolean };
-export function Browser({
-  close,
-  clone,
-  inspect,
-}: {
-  close: () => void;
-  clone?: (project: Project) => void;
-  inspect?: (p: Project) => void;
-}) {
+export function Browser({ close, clone }: { close: () => void; clone?: (project: Project) => void }) {
+  const [item, inspect] = useState<Project>();
   const ref = useRef<HTMLDialogElement>(null),
     key = useRef<HTMLInputElement>(null);
   const [provider] = useState("github"),
@@ -127,7 +121,7 @@ export function Browser({
                   <p>{r.description}</p>
                 </div>
                 <div>
-                  {inspect && <button onClick={() => inspect(project)}>详情</button>}
+                  <button onClick={() => inspect(project)}>详情</button>
                   {clone && <button onClick={() => clone(project)}>克隆</button>}
                 </div>
               </footer>
@@ -145,6 +139,7 @@ export function Browser({
         </footer>
       </fieldset>
       {error && <p role="alert">{error}</p>}
+      {item && <Review project={item} back={() => inspect(undefined)} />}
     </dialog>
   );
 }

@@ -7,7 +7,8 @@ interface Options {
   number?:number; text?:string; comment?:number;
 }
 interface Profile {login?:string;username?:string}
-interface Route {url:string; method?:http.RequestMethod; body?:string}
+interface Redirect {location?:string}
+interface Route {plain?:boolean;url:string; method?:http.RequestMethod; body?:string}
 interface Headers { 'User-Agent':string; Accept:string; Authorization?:string; 'Content-Type'?:string }
 
 // Only named operations, never an arbitrary target supplied by web content.
@@ -32,6 +33,30 @@ export class Platform {
       if(q){return {url:base+'/search/repositories?q='+q+'&'+limit};}
       return {url:base+(o.account?'/user/repos?sort=updated&':'/repositories?')+limit};
     }
+    if(o.action==='notifications'&&o.account){return {url:base+'/notifications?'+limit};}
+    const project=o.project||'';
+    if(!/^[-A-Za-z0-9_.]+(\/[-A-Za-z0-9_.]+)+$/.test(project)||/(^|\/)\.{1,2}(\/|$)/.test(project)){throw new Error('bad project');}
+    const repo=base+'/repos/'+project;
+    const list='?state='+(o.query==='closed'?'closed':'open')+'&'+limit;
+    const id=o.number||0;
+    const a=o.action;
+    if(a==='issues'||a==='pulls'){return {url:repo+'/'+a+list};}
+    if(a==='runs'){return {url:repo+'/actions/runs?'+limit};}
+    if(!Number.isSafeInteger(id)||id<1){throw new Error('bad number');}
+    const run=repo+'/actions/runs/'+id;
+    if(a==='jobs'){return {url:run+'/jobs?'+limit};}
+    if(a==='log'){return {url:repo+'/actions/jobs/'+id+'/logs',plain:true};}
+    const comments=repo+'/issues/'+id+'/comments';
+    if(a==='comments'){return {url:comments+'?'+limit};}
+    if(!o.account){throw new Error('login required');}
+    if(a==='rerun'||a==='cancel'){return {url:run+'/'+a,method:http.RequestMethod.POST};}
+    const message=JSON.stringify({body:(o.text||'').trim()});
+    if(a==='reply'&&o.text?.trim()){return {url:comments,method:http.RequestMethod.POST,body:message};}
+    if(o.comment&&Number.isSafeInteger(o.comment)&&o.comment>0){
+      const target=repo+'/issues/comments/'+o.comment;
+      if(a==='edit'&&o.text?.trim()){return {url:target,method:http.RequestMethod.PATCH,body:message};}
+      if(a==='delete'){return {url:target,method:http.RequestMethod.DELETE};}
+    }
     throw new Error('unsupported');
   }
   static async request(route:Route,token:string):Promise<string>{
@@ -43,7 +68,14 @@ export class Platform {
         maxRedirects:0,usingCache:false,maxLimit:4194304,connectTimeout:10000,readTimeout:25000,
         expectDataType:http.HttpDataType.STRING,extraData:route.body});
       const status=response.responseCode;
+      if(status===302&&route.plain&&route.url.startsWith('https://api.github.com/')){
+        const loc=(response.header as Redirect).location||'';
+        if(/^https:\/\/[-a-zA-Z0-9.]+\.blob\.core\.windows\.net\//.test(loc)){
+          return await Platform.request({url:loc,plain:true},'');
+        }
+      }
       if(status<200||status>=300){throw new Error('HTTP '+status);}
+      if(route.plain){return JSON.stringify(response.result as string);}
       return (response.result as string)||'null';
     }finally{client.destroy();}
   }

@@ -29,3 +29,16 @@ assert.equal(calls.length,before)
 await run('logout',{account:'fixture'})
 assert.equal(vault.size,0)
 console.log('PASS: host routing, validation, redirect refusal, scoped tokens and removal')
+
+const project='test/fixture'
+assert.ok((await run('issues',{project:'test/..'})).error)
+await run('jobs',{project,number:42})
+assert.match(calls.at(-1).url,/actions\/runs\/42\/jobs/)
+assert.ok((await run('reply',{project,number:42,text:'test'})).error)
+await run('login',{token:'fixture-key'})
+response={login:'fixture'}
+await run('login',{token:'fixture-key'})
+await run('reply',{project,number:42,text:'test',account:'fixture'})
+assert.equal(calls.at(-1).method,'POST')
+assert.equal(calls.at(-1).extraData,'{"body":"test"}')
+console.log('PASS: review routes and authenticated comments')
