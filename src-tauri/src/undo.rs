@@ -20,7 +20,7 @@ const LIMIT: usize = 50;
 
 /// How the checked-out branch goes back: soft and mixed like `git reset`, keep preserves local
 /// changes and refuses to overwrite them, checkout switches HEAD instead of moving a branch.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
 pub enum Move {
     Soft,
     Mixed,
@@ -28,9 +28,9 @@ pub enum Move {
     Checkout,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Deserialize, Serialize, Clone, Debug)]
 pub struct Action {
-    kind: &'static str,
+    kind: String,
     name: String,
     detail: Option<String>,
     mode: Move,
@@ -45,7 +45,7 @@ pub struct Action {
 impl Action {
     pub fn new(kind: &'static str, name: impl Into<String>, mode: Move) -> Self {
         Self {
-            kind,
+            kind: kind.to_owned(),
             name: name.into(),
             detail: None,
             mode,
@@ -74,17 +74,17 @@ impl Action {
         action
     }
     fn discards(&self) -> bool {
-        matches!(self.kind, "discard" | "discard-files")
+        matches!(self.kind.as_str(), "discard" | "discard-files")
     }
     fn hard_reset(&self) -> bool {
         self.kind == "reset" && self.detail.as_deref() == Some("hard")
     }
     fn touches_stash(&self) -> bool {
-        matches!(self.kind, "stash" | "stash-drop" | "stash-edit")
+        matches!(self.kind.as_str(), "stash" | "stash-drop" | "stash-edit")
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(serde::Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
 struct Snapshot {
     /// `refs/heads/<name>` when HEAD is on a branch.
     head: Option<String>,
@@ -219,6 +219,7 @@ fn snapshot(root: &Path) -> Result<Snapshot, String> {
     })
 }
 
+#[derive(serde::Deserialize, Serialize)]
 struct Entry {
     id: u64,
     action: Action,
@@ -226,7 +227,7 @@ struct Entry {
     after: Snapshot,
 }
 
-#[derive(Default)]
+#[derive(serde::Deserialize, Serialize, Default)]
 struct Stacks {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -234,7 +235,7 @@ struct Stacks {
     pending: Option<(Action, Snapshot)>,
 }
 
-#[derive(Default)]
+#[derive(serde::Deserialize, Serialize, Default)]
 struct Inner {
     next: u64,
     repositories: HashMap<PathBuf, Stacks>,
@@ -266,7 +267,7 @@ pub struct Change {
 #[derive(Debug, Serialize)]
 pub struct Step {
     id: u64,
-    kind: &'static str,
+    kind: String,
     name: String,
     detail: Option<String>,
     changes: Vec<Change>,
@@ -300,6 +301,27 @@ fn abbrev(oid: Option<&String>) -> Option<String> {
 }
 
 impl Journal {
+    // The HarmonyOS host retains the journal in memory between short-lived
+    // workers. The serialized form stays on the native side of the bridge.
+    pub(crate) fn resume(data: &str) -> Result<Self, String> {
+        if data.is_empty() { return Ok(Self::default()); }
+        let inner = serde_json::from_str(data).map_err(|_| app_error!("undo.error.journalUnavailable"))?;
+        Ok(Self(Arc::new(Mutex::new(inner))))
+    }
+
+    pub(crate) fn export(&self) -> Result<String, String> {
+        let mut inner = self.0.lock().map_err(|_| app_error!("undo.error.journalUnavailable"))?;
+        loop {
+            let data = serde_json::to_string(&*inner).map_err(|_| app_error!("undo.error.journalUnavailable"))?;
+            if data.len() <= 4 * 1024 * 1024 { return Ok(data); }
+            // Drop the oldest steps first in repositories with many refs.
+            let Some(stack) = inner.repositories.values_mut().next() else { return Ok(String::new()); };
+            if stack.undo.len() > 1 { stack.undo.remove(0); }
+            else if stack.redo.len() > 1 { stack.redo.remove(0); }
+            else { return Ok(String::new()); }
+        }
+    }
+
     /// Runs an operation and records it when `outcome` says it changed the repository.
     pub fn record<T>(
         &self,
@@ -544,7 +566,7 @@ fn step(root: &Path, current: &Snapshot, entry: &Entry, undo: bool) -> Step {
                 .map(|(_, subject)| subject.clone())
                 .unwrap_or_else(|| action.name.clone())
         };
-        let kind = match (action.kind, undo) {
+        let kind = match (action.kind.as_str(), undo) {
             ("stash-edit", true) => "stash-file-restore",
             ("stash-edit", false) => "stash-file-remove",
             ("stash", true) => "stash-apply",
@@ -565,7 +587,7 @@ fn step(root: &Path, current: &Snapshot, entry: &Entry, undo: bool) -> Step {
     } else {
         Vec::new()
     };
-    let note = match (action.kind, action.detail.as_deref(), undo) {
+    let note = match (action.kind.as_str(), action.detail.as_deref(), undo) {
         ("branch-delete", Some("remote"), true) => Some(
             app_error!("undo.deletedBranchesNote"),
         ),
@@ -576,7 +598,7 @@ fn step(root: &Path, current: &Snapshot, entry: &Entry, undo: bool) -> Step {
     };
     Step {
         id: entry.id,
-        kind: action.kind,
+        kind: action.kind.clone(),
         name: action.name.clone(),
         detail: action.detail.clone(),
         changes,
@@ -847,7 +869,7 @@ fn transition(
             )?,
         }
     }
-    match (action.kind, undo) {
+    match (action.kind.as_str(), undo) {
         ("stash", true) => run(root, &["stash", "pop", "--index", "-q", "stash@{0}"])?,
         ("stash", false) => {
             let (message, paths) = action.stash.clone().unwrap_or_default();
@@ -934,7 +956,7 @@ mod tests {
         let second = f.run(&["rev-parse", "HEAD"]);
         let state = journal.state(&f.0).unwrap();
         let step = state.undo.unwrap();
-        assert_eq!((step.kind, step.name.as_str()), ("commit", "second"));
+        assert_eq!((step.kind.as_str(), step.name.as_str()), ("commit", "second"));
         assert_eq!(step.changes[0].kind, "move");
         let state = undo(&journal, &f);
         assert_eq!(f.run(&["rev-parse", "HEAD"]), first);
@@ -1341,7 +1363,7 @@ mod tests {
             )
             .unwrap();
         let step = journal.state(&f.0).unwrap().undo.unwrap();
-        assert_eq!((step.kind, step.name.as_str()), ("merge", "topic"));
+        assert_eq!((step.kind.as_str(), step.name.as_str()), ("merge", "topic"));
         undo(&journal, &f);
         assert_eq!(f.run(&["rev-parse", "HEAD"]), main);
         assert_ne!(main, base);
@@ -1364,7 +1386,7 @@ mod tests {
         let rewritten = f.run(&["rev-parse", "HEAD"]);
         assert_eq!(f.run(&["log", "-1", "--format=%s", "HEAD~1"]), "renamed");
         let step = journal.state(&f.0).unwrap().undo.unwrap();
-        assert_eq!((step.kind, step.changes[0].kind), ("reword", "move"));
+        assert_eq!((step.kind.as_str(), step.changes[0].kind), ("reword", "move"));
         undo(&journal, &f);
         assert_eq!(f.run(&["rev-parse", "HEAD"]), head);
         redo(&journal, &f);
@@ -1389,7 +1411,7 @@ mod tests {
         let squashed = f.run(&["rev-parse", "HEAD"]);
         assert_eq!(f.run(&["rev-list", "--count", "HEAD"]), "2");
         let step = journal.state(&f.0).unwrap().undo.unwrap();
-        assert_eq!((step.kind, step.changes[0].kind), ("squash", "move"));
+        assert_eq!((step.kind.as_str(), step.changes[0].kind), ("squash", "move"));
         undo(&journal, &f);
         assert_eq!(f.run(&["rev-parse", "HEAD"]), head);
         redo(&journal, &f);

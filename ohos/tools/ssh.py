@@ -33,7 +33,12 @@ with tempfile.TemporaryDirectory() as d:
   out=clone('valid',pin,'fixture')
   assert out==dict(data='valid'),out
   assert (root/'valid/dep/demo').read_text()=='test'
-  print('PASS: SSH fingerprint probe, mismatch, wrong passphrase and encrypted key clone with relative gitlink')
+  for op in ['fetch','push','pull']:
+   body=dict(op=op,remote='origin',url=url,sshKey=(root/'client').read_text(),token='fixture',fingerprint=pin,branch='main',target='publish' if op=='push' else 'main')
+   out=json.loads(sp.check_output([binary,root/'valid','network',root],input=json.dumps(body).encode(),timeout=35))
+   assert out.get('data')==True,out
+  assert sp.check_output(['git','-C',src,'rev-parse','publish'])==sp.check_output(['git','-C',src,'rev-parse','main'])
+  print('PASS: fingerprint probe, mismatch, wrong passphrase, encrypted SSH clone with relative gitlink, fetch, push and pull')
  finally:
   server.terminate()
   server.wait()

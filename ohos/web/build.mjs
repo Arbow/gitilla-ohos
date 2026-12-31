@@ -21,7 +21,7 @@ await build({
       resolveId(id, from) {
         if (
           !from ||
-          !/\/(HistoryGraph|DiffPanel|ConflictResolution|FileHistoryPanel|CommitOperationControls|BisectControls|RepositoryTabs|TerminalPanel|ActivityLog)\.tsx$/.test(
+          !/\/(HistoryGraph|FileEditor|UndoControls|DiffPanel|ConflictResolution|FileHistoryPanel|CommitOperationControls|BisectControls|RepositoryTabs|TerminalPanel|ActivityLog)\.tsx$/.test(
             from,
           )
         ) {

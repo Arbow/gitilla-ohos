@@ -11,13 +11,16 @@ interface Action {
   id?: number; cols?: number; rows?: number; data?: string;
   op: string; path?: string; username?: string; url?: string; token?: string;
   workspaceRoot?: string;
+  journal?: string; action?: string;
   sshKey?: string; fingerprint?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
 }
-interface Reply { data?: string; error?: string; warning?: string }
+interface Reply { journal?: string; data?: string; error?: string; warning?: string }
 class Host {
   private context: common.UIAbilityContext;
   private prefs: preferences.Preferences;
+  private journals: Map<string,string> = new Map();
+  private recording: Set<string> = new Set();
   private repositories: string[] = [];
   private readonly access: number = fileShare.OperationMode.READ_MODE | fileShare.OperationMode.WRITE_MODE;
   private results: Map<number, string> = new Map();
@@ -98,6 +101,9 @@ class Host {
       if (this.repositories.some((previous: string) => paths.indexOf(previous) === -1)) {
         await entry.request('', 'terminal_shutdown 0 80 24', '', '');
       }
+      for (const previous of this.repositories) {
+        if (!paths.includes(previous)) { this.journals.delete(previous); }
+      }
       this.repositories = paths.sort();
       const workspace: Workspace = { paths: this.repositories, saved: saved, parent: this.parent };
       return JSON.stringify({ data: workspace });
@@ -105,6 +111,8 @@ class Host {
   }
   private async dispatch(body: string): Promise<string> {
     const action = JSON.parse(body) as Action;
+    // Web content cannot supply or retrieve a serialized undo stack.
+    action.journal = undefined;
     action.workspaceRoot = this.parent;
     const path = action.path || '';
     if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
@@ -150,6 +158,15 @@ class Host {
     if (create) { fs.mkdirSync(job); this.job = job; }
     const ssh = sync && (url.startsWith('ssh://') || /^[^/:@]+@[^/:@]+:/.test(url));
     action.sshKey = '';
+    const state = action.op === 'repository_undo_state';
+    if (state && !this.journals.has(path)) { return '{"data":{"undo":null,"redo":null}}'; }
+    const record = ['commit','amend','undo_commit','branch_create','branch_switch','branch_checkout',
+      'checkout_detached','branch_rename','branch_delete','delete_locals','tag_create','tag_delete',
+      'stash_save','stash_drop','pull','merge_ff','reset','discard','repository_undo'].includes(action.op) ||
+      (action.op === 'repository_commit_operation' && action.action !== 'status');
+    if (record && this.recording.has(path)) { return '{"error":"请等待上一个操作结束"}'; }
+    if (record) { this.recording.add(path); }
+    if (state || record) { action.journal = this.journals.get(path) || ''; }
     const save = sync && !ssh && !!action.token && !!action.saveToken;
     try {
       if (ssh && action.fingerprint) {
@@ -172,13 +189,23 @@ class Host {
         if (!action.token) { return '{"error":"未找到对应凭据，请重新输入令牌"}'; }
       }
       const mode = create ? 'create' : sync ? 'network' : 'workspace';
-      const raw: string = await entry.request(path,mode,job || this.context.filesDir,JSON.stringify(action));
+      let raw: string = await entry.request(path,mode,job || this.context.filesDir,JSON.stringify(action));
+      if (record || state) {
+        const reply = JSON.parse(raw) as Reply;
+        if (record && reply.journal !== undefined) {
+          if (reply.journal) { this.journals.set(path,reply.journal); }
+          else { this.journals.delete(path); reply.warning = '撤销记录过大，已清空此仓库的历史。'; }
+        }
+        reply.journal = undefined;
+        raw = JSON.stringify(reply);
+      }
       if (action.op === 'tree_add' || action.op === 'tree_remove') {
         const tree = JSON.parse(raw) as Reply;
         if (tree.error) { return raw; }
         const target = this.parent + '/' + action.folder;
         if (!this.parent || tree.data !== target) { return '{"error":"工作树目录校验失败"}'; }
         this.repositories = this.repositories.filter((p: string) => p !== target);
+        this.journals.delete(target);
         if (action.op === 'tree_add') { this.repositories.push(target); }
         return raw;
       }
@@ -198,6 +225,7 @@ class Host {
       }
       return JSON.stringify(result);
     } finally {
+      if (record) { this.recording.delete(path); }
       action.token = '';
       action.sshKey = '';
       if (create) {

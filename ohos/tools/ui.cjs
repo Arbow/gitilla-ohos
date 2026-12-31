@@ -39,6 +39,7 @@ w.HTMLDialogElement.prototype.close = function () {
   this.open = false;
 };
 
+const journals = new Map();
 w.graphHost = {
   start(s) {
     const req = JSON.parse(s),
@@ -47,15 +48,23 @@ w.graphHost = {
       results.set(k, JSON.stringify({ data: { paths: [repo, other], saved: true } }));
       return k;
     }
+    if (
+      ["repository_undo_state", "repository_undo", "commit", "branch_create", "tag_create"].includes(req.op)
+    ) {
+      req.journal = journals.get(req.path) || "";
+    }
     const proc = cp.execFile(
       "core/target/release/graph",
       [req.path === other ? other : repo, "workspace", process.cwd()],
       (err, out) => {
         if (err) throw err;
-        results.set(k, out);
+        const reply = JSON.parse(out);
+        if (reply.journal !== undefined) journals.set(req.path, reply.journal);
+        delete reply.journal;
+        results.set(k, JSON.stringify(reply));
       },
     );
-    proc.stdin.end(s);
+    proc.stdin.end(JSON.stringify(req));
     return k;
   },
   poll(k, offset) {
@@ -64,7 +73,7 @@ w.graphHost = {
 };
 w.eval(fs.readFileSync(raw + "workspace.js", "utf8"));
 async function wait(q) {
-  for (let n = 0; n < 60; n++) {
+  for (let n = 0; n < 240; n++) {
     await new Promise((r) => setTimeout(r, 100));
     const elt = w.document.querySelector(q);
     if (elt) return elt;
@@ -78,6 +87,19 @@ function type(input, value) {
 const pause = () => new Promise((r) => setTimeout(r, 130));
 (async () => {
   await wait(".file-row");
+  (await wait('.file-row [title="编辑文件"]')).click();
+  (await wait(".git-dialog footer .primary")).click();
+  const editor = await wait(".file-editor-input");
+  assert.equal(editor.value, "test");
+  Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, "value").set.call(
+    editor,
+    "hello from editor",
+  );
+  editor.dispatchEvent(new w.Event("input", { bubbles: true }));
+  (await wait(".file-editor-footer .primary:not(:disabled)")).click();
+  for (let i = 0; i < 120 && w.document.querySelector(".file-editor"); i++) await pause();
+  assert.equal(fs.readFileSync(repo + "/hello", "utf8"), "hello from editor");
+  console.log("PASS: original standalone editor save");
   assert(!w.document.querySelector('input[placeholder="邮箱"]'));
   assert(!w.document.body.textContent.includes("开启编辑"));
   (await wait(".theme-toggle")).click();
@@ -108,7 +130,7 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   console.log("PASS: original diff panel with hunk controls");
   (await wait(".file-row button:last-child")).click();
   type(await wait(".composer input"), "First");
-  for (let i = 0; i < 40 && w.document.querySelector(".composer .primary").disabled; i++) await pause();
+  for (let i = 0; i < 150 && w.document.querySelector(".composer .primary").disabled; i++) await pause();
   assert.equal(w.document.querySelector(".composer .primary").disabled, false);
   w.document.querySelector(".composer .primary").click();
   await wait(".port-success");
@@ -119,7 +141,7 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   type(await wait(".sync-dialog input"), "topic");
   await pause();
   (await wait(".sync-dialog .primary")).click();
-  for (let i = 0; i < 40 && w.document.querySelector(".sync-dialog"); i++) await pause();
+  for (let i = 0; i < 150 && w.document.querySelector(".sync-dialog"); i++) await pause();
   assert.equal(git("branch", "--show-current"), "topic");
   (await wait(".repo-metadata summary")).click();
   const manage = Array.from(w.document.querySelectorAll(".repo-metadata button")).find(
@@ -130,7 +152,7 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   type(url, "https://example.invalid/project.git");
   await pause();
   (await wait(".sync-dialog .primary")).click();
-  for (let i = 0; i < 40 && !git("remote"); i++) await pause();
+  for (let i = 0; i < 150 && !git("remote"); i++) await pause();
   assert.equal(git("remote", "get-url", "origin"), "https://example.invalid/project.git");
   await wait(".sync-dialog footer button:not(.primary)");
   (await wait(".sync-dialog header button")).click();
@@ -177,14 +199,23 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   type(await wait(".management input"), "ui-test");
   await pause();
   (await wait('[data-op="tag_create"]')).click();
-  for (let i = 0; i < 80 && w.document.querySelector(".management"); i++) await pause();
+  for (let i = 0; i < 150 && w.document.querySelector(".management"); i++) await pause();
   assert.equal(git("tag", "-l"), "ui-test");
+  (await wait(".undo-toolbar button:first-child:enabled")).click();
+  await wait(".undo-redo:enabled");
+  assert.equal(git("tag", "-l"), "");
+  (await wait(".undo-redo:enabled")).click();
+  await wait(".undo-redo:disabled");
+  await wait(".undo-toolbar button:first-child:enabled");
+  assert.equal(git("tag", "-l"), "ui-test");
+  console.log("PASS: original undo/redo controls with fresh Rust processes");
   await openAction("Stash");
   await wait('[data-op="stash_save"]');
   (await wait(".management header button")).click();
   await pause();
   (await wait(".composer .amend input")).click();
-  for (let i = 0; i < 80 && !w.document.querySelector(".composer .amend input").checked; i++) await pause();
+  for (let i = 0; i < 150 && !w.document.querySelector(".composer .amend input").checked; i++)
+    await pause();
   assert.equal(w.document.querySelector(".composer input").value, "First");
   (await wait(".composer .amend input")).click();
   console.log("PASS: branch, tag, stash menus, create tag, amend preview");

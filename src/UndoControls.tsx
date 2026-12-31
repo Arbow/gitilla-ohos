@@ -30,7 +30,8 @@ const changeTexts: Record<string, string> = {
   "restore-changes": "undo.change.restoreChanges", "discard-changes": "undo.change.discardChanges",
 };
 
-export default function useUndo({ repositoryPath, refreshRevision, active, bare, operation, busy, onBusyChange, onRefresh }: {
+export default function useUndo({ repositoryPath, refreshRevision, active, bare, operation, busy, onBusyChange, onRefresh, identity }: {
+  identity?: { author: string; email: string };
   repositoryPath: string; refreshRevision: number; active: boolean; bare: boolean;
   operation: { current: boolean }; busy: boolean; onBusyChange: (busy: boolean) => void; onRefresh: () => void;
 }) {
@@ -72,7 +73,7 @@ export default function useUndo({ repositoryPath, refreshRevision, active, bare,
     if (step.pushed.length && !confirmed) { setConfirm({ direction, step }); return; }
     operation.current = true; onBusyChange(true);
     try {
-      const next = await invoke<UndoState>("repository_undo", { path: repositoryPath, direction, id: step.id, confirmed: step.pushed.length > 0 });
+      const next = await invoke<UndoState>("repository_undo", { ...identity, path: repositoryPath, direction, id: step.id, confirmed: step.pushed.length > 0 });
       setState(next);
       const opposite: Direction = direction === "undo" ? "redo" : "undo";
       showToast({ text: t(direction === "undo" ? "undo.undoneAction" : "undo.redoneAction", { action: title(step) }), action: next[opposite] ? { label: opposite === "undo" ? "Undo" : "Redo", run: () => void latest.current(opposite) } : undefined });

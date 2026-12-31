@@ -45,7 +45,7 @@ const picker = {
       return response;
     }
   },
-  DocumentSelectMode: { FOLDER: 1 },
+  DocumentSelectMode: { FOLDER: 1, FILE: 2 },
 };
 const share = {
   OperationMode: { READ_MODE: 1, WRITE_MODE: 2 },
@@ -96,6 +96,18 @@ const Host = Function(
         return JSON.stringify({ data: true });
       }
       const action = JSON.parse(body);
+      if (action.op === "commit") {
+        assert.equal(action.journal, visited ? "host-only" : "");
+        visited++;
+        return JSON.stringify({ data: true, journal: "host-only" });
+      }
+      if (action.op === "repository_undo_state")
+        return JSON.stringify({ data: action.journal === "host-only" });
+      if (action.url === "git@example.invalid:test.git") {
+        assert.equal(action.sshKey, action.fingerprint ? fakeKey : "");
+        assert.equal(action.token, "one-shot");
+        return JSON.stringify({ data: true });
+      }
       used = action.token;
       if (fail) return JSON.stringify({ error: "denied" });
       if (m === "create") {
@@ -181,3 +193,33 @@ assert.equal((await call("clone", root, { folder: "new" })).data, root + "/new")
 console.log(
   "PASS: authorized empty parent, create routing, token isolation, success-only save, reuse and deletion",
 );
+noRepos = false;
+let visited = 0;
+app = new Host({ filesDir: "/private" });
+await call("choose");
+
+assert.equal((await call("repository_undo_state", repo, { journal: "untrusted" })).data.undo, null);
+assert.deepEqual(await call("commit", repo, { journal: "forged" }), { data: true });
+assert.equal((await call("repository_undo_state", repo, { journal: "spoof" })).data, true);
+assert.deepEqual(await call("commit", repo), { data: true });
+assert.equal(visited, 2);
+console.log("PASS: native session isolation and rejection of page-supplied journals");
+const fakeKey = "-----BEGIN " + "TEST " + ["PRIVATE", "KEY-----"].join(" ");
+fs.lstatSync = () => ({ isFile: () => true, size: fakeKey.length });
+fs.readTextSync = () => fakeKey;
+const ssh = {
+  url: "git@example.invalid:test.git",
+  token: "one-shot",
+  saveToken: true,
+  sshKey: "untrusted",
+};
+const before = picks;
+assert.deepEqual(await call("fetch", repo, ssh), { data: true });
+assert.equal(picks, before);
+response = ["file://docs/mock"];
+assert.deepEqual(await call("fetch", repo, { ...ssh, fingerprint: "test-pin" }), { data: true });
+assert.equal(picks, before + 1);
+assert.equal(stored, "");
+response = [];
+assert.ok((await call("fetch", repo, { ...ssh, fingerprint: "test-pin" })).error);
+console.log("PASS: SSH native key selection only after fingerprint entry, cancel, passphrase isolation");

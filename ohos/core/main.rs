@@ -5,10 +5,21 @@ mod app_error;
 mod actions;
 #[path = "../../src-tauri/src/branches.rs"]
 mod branches;
+#[path = "../../src-tauri/src/files.rs"]
+mod files;
+mod journal;
 mod linked;
+#[cfg(test)]
+#[path = "../../src-tauri/src/reword.rs"]
+mod reword;
 mod sequence;
 #[path = "../../src-tauri/src/sequencer.rs"]
 mod sequencer;
+#[cfg(test)]
+#[path = "../../src-tauri/src/squash.rs"]
+mod squash;
+#[path = "../../src-tauri/src/undo.rs"]
+mod undo;
 #[path = "../../src-tauri/src/worktrees.rs"]
 mod worktrees;
 // Remote writes use sync::network and never the desktop credential helper.
@@ -74,6 +85,10 @@ struct Request {
     op: String,
     folder: String,
     workspace_root: String,
+    original: Option<String>,
+    journal: Option<String>,
+    direction: String,
+    step: u64,
     depth: i32,
     remote: String,
     url: String,
@@ -134,6 +149,14 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         return Err("无效提交".into());
     }
     match r.op.as_str() {
+        "repository_file" if writable || r.action == "read" => Ok(json!(files::file_action(
+            path,
+            &r.file,
+            &r.action,
+            Some(&r.content),
+            r.original.as_deref(),
+            r.confirm
+        )?)),
         "tree_check" => Ok(json!(true)),
         "tree_list" => linked::manage(path, &r),
         "tree_add" | "tree_remove" | "tree_lock" | "tree_unlock" if writable => {
@@ -325,6 +348,20 @@ fn setup(path: &Path, private: &Path, writable: bool) -> Result<(), String> {
     }
     Ok(())
 }
+// HarmonyOS presents picker-backed folders under the document provider UID.
+// Trust only the additional validated destination in this short-lived worker.
+fn trust_destination(path: &Path) -> Result<(), String> {
+    let i = env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .ok_or("Git 配置不可用")?;
+    unsafe {
+        env::set_var(format!("GIT_CONFIG_KEY_{i}"), "safe.directory");
+        env::set_var(format!("GIT_CONFIG_VALUE_{i}"), path);
+        env::set_var("GIT_CONFIG_COUNT", (i + 1).to_string());
+    }
+    Ok(())
+}
 fn main() {
     let args: Vec<_> = env::args().collect();
     if args.len() == 2 && env::var_os("GITILLA_REBASE_ORDER").is_some() {
@@ -333,6 +370,7 @@ fn main() {
         }
         return;
     }
+    let mut next = None;
     let result = (|| {
         if args.len() != 4 {
             return Err("Invalid invocation".into());
@@ -355,7 +393,9 @@ fn main() {
                 || actions::WRITES.contains(&request.op.as_str())
                 || matches!(
                     request.op.as_str(),
-                    "tree_add"
+                    "repository_file"
+                        | "repository_undo"
+                        | "tree_add"
                         | "tree_remove"
                         | "tree_lock"
                         | "tree_unlock"
@@ -388,15 +428,16 @@ fn main() {
             // Only the host supplies both the authorized parent and job directory.
             return sync::create(root, Path::new(&args[3]), &request);
         }
-        run(root, writable, request)
+        journal::dispatch(root, writable, request, &mut next)
     })();
-    println!(
-        "{}",
-        match result {
-            Ok(data) => json!({"data":data}),
-            Err(error) => json!({"error":error}),
-        }
-    );
+    let mut reply = match result {
+        Ok(data) => json!({"data":data}),
+        Err(error) => json!({"error":error}),
+    };
+    if let Some(next) = next {
+        reply["journal"] = Value::String(next);
+    }
+    println!("{reply}");
 }
 
 #[cfg(test)]

@@ -60,7 +60,7 @@ func main() {
 				}
 				for r := range rq {
 					var arg struct{ Cmd string }
-					if r.Type != "exec" || ssh.Unmarshal(r.Payload, &arg) != nil || arg.Cmd != "git-upload-pack '/test.git'" && arg.Cmd != "git-upload-pack '/leaf.git'" {
+					if r.Type != "exec" || ssh.Unmarshal(r.Payload, &arg) != nil || arg.Cmd != "git-upload-pack '/test.git'" && arg.Cmd != "git-upload-pack '/leaf.git'" && arg.Cmd != "git-receive-pack '/test.git'" {
 						r.Reply(false, nil)
 						continue
 					}
@@ -69,16 +69,25 @@ func main() {
 					if arg.Cmd == "git-upload-pack '/leaf.git'" {
 						repo = os.Args[4]
 					}
-					cmd := exec.Command("git", "upload-pack", repo)
+					operation := "upload-pack"
+					if arg.Cmd == "git-receive-pack '/test.git'" {
+						operation = "receive-pack"
+					}
+					cmd := exec.Command("git", operation, repo)
 					cmd.Stdout = ch
 					cmd.Stderr = ch.Stderr()
 					pipe, _ := cmd.StdinPipe()
 					go func() { defer pipe.Close(); io.Copy(pipe, ch) }()
 					err = cmd.Run()
+					ch.CloseWrite()
 					if err == nil {
 						ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
 					}
 					ch.Close()
+					// Allow the peer to drain Git's final packet and close
+					// its side of the channel before closing the TCP stream.
+					for range rq {
+					}
 					return
 				}
 			}

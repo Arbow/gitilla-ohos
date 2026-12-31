@@ -1,3 +1,5 @@
+import FileEditor, { FileDialog, type FileRequest, type FileDraft } from "../../src/FileEditor";
+import useUndo from "../../src/UndoControls";
 import { Collection } from "./collection";
 import CommandPalette, { type Command, paletteEvent } from "../../src/CommandPalette";
 import RepositoryTabs, { type TabStatus } from "../../src/RepositoryTabs";
@@ -71,7 +73,15 @@ function Repo({
 
   const [operation, manage] = useState<Operation>();
   const [amend, setAmend] = useState("");
-  const [undo, setUndo] = useState<string>();
+  const [edit, openEditor] = useState<FileRequest>();
+  const [editing, begin] = useState<FileDraft>();
+  function finishEdit() {
+    openEditor(undefined);
+    begin(undefined);
+    chooseFile(undefined);
+    changeSelection("");
+    refresh();
+  }
   const draft = useRef({ summary: "", description: "" });
   const hold = (v: boolean) => {
     lock(v);
@@ -194,7 +204,7 @@ function Repo({
       const result = await invoke<Changes & { id: string }>(op, {
         path,
         paths,
-        id: op === "amend" ? amend : op === "undo_discard" ? undo : undefined,
+        id: op === "amend" ? amend : undefined,
         summary,
         description,
         author,
@@ -202,11 +212,7 @@ function Repo({
         skipHooks,
       });
       chooseFile(undefined);
-      if (op === "undo_discard") {
-        setUndo(undefined);
-        refresh();
-        setNotice("已撤销丢弃");
-      } else if (op === "commit" || op === "amend") {
+      if (op === "commit" || op === "amend") {
         setAmend("");
         setDescription("");
         setSummary("");
@@ -248,6 +254,16 @@ function Repo({
                 </button>
               )}
               {!id && group !== "conflicts" && (
+                <button
+                  disabled={busy}
+                  title="编辑文件"
+                  aria-label={"编辑 " + row.path}
+                  onClick={() => openEditor({ action: "edit", path: row.path })}
+                >
+                  <Icon name="square-pen" size={14} />
+                </button>
+              )}
+              {!id && group !== "conflicts" && (
                 <button disabled={busy} onClick={() => write(action, [row.path])}>
                   {action === "stage" ? "暂存" : "撤销暂存"}
                 </button>
@@ -262,6 +278,31 @@ function Repo({
   const branch = graph?.refs.find((x) => x.current && x.kind === "local")?.name;
   const [reset, resetTo] = useState<{ id: string; mode: string; head: string; branch: string }>();
   const head = graph?.refs.find((x) => x.kind === "head")?.target || null;
+  const undo = useUndo({
+    repositoryPath: path,
+    refreshRevision: revision,
+    active: active && !busy,
+    bare: false,
+    operation: diffLock,
+    busy,
+    onBusyChange: hold,
+    onRefresh: () => {
+      setNotice("");
+      chooseFile(undefined);
+      changeSelection("");
+      refresh();
+    },
+    identity: { author, email },
+  });
+  const fileTools = (["edit", "create", "delete"] as const).map((action) => ({
+    id: "file-" + action,
+    label: {
+      edit: "Edit file · 编辑文件",
+      create: "New file · 新建文件",
+      delete: "Delete file · 删除文件",
+    }[action],
+    run: () => openEditor({ action, path: action === "create" ? "" : file?.file || "" }),
+  }));
   const seq = useCommitOperation({
     history: graph || null,
     localChanges: changes ? changed : null,
@@ -280,7 +321,7 @@ function Repo({
       show("terminal");
     },
     commitOptions: { author, email, skipHooks },
-    undoEnabled: false,
+    undoEnabled: true,
   });
   const sources = (graph?.refs || [])
     .filter((x) => (x.kind === "local" && !x.current) || (x.kind === "remote" && !x.name.endsWith("/HEAD")))
@@ -378,6 +419,8 @@ function Repo({
       { id: "terminal", label: "Terminal · 终端", run: () => show("terminal") },
       { id: "activity", label: "Activity · 活动日志", run: () => show("activity") },
       ...terminalCommands.current,
+      ...fileTools,
+      ...undo.commands,
       ...sources.map((x) => ({
         id: x.ref,
         label: x.name,
@@ -428,8 +471,10 @@ function Repo({
         >
           <Icon name="keyboard" />
         </button>
+        {undo.toolbar}
         {active && settings.selector}
         <Actions
+          files={fileTools.map((t) => t.run)}
           tools={show}
           merge={mergeDisabled ? undefined : () => merge(null)}
           bisect={busy || seq.toolsLocked ? undefined : () => seq.openBisect()}
@@ -441,6 +486,34 @@ function Repo({
           id={id}
         />
       </div>
+      {undo.dialog}
+      {edit && (
+        <FileDialog
+          request={edit}
+          repositoryPath={path}
+          operation={diffLock}
+          onBusyChange={hold}
+          onDraft={(item) => {
+            openEditor(undefined);
+            begin(item);
+          }}
+          onClose={() => openEditor(undefined)}
+          onDeleted={finishEdit}
+        />
+      )}
+      {editing && (
+        <div className="diff-pane expanded">
+          <FileEditor
+            draft={editing}
+            repositoryPath={path}
+            active={active}
+            operation={diffLock}
+            onBusyChange={hold}
+            onClose={() => begin(undefined)}
+            onSaved={finishEdit}
+          />
+        </div>
+      )}
       {seq.progress}
       {seq.dialog}
       {reset && (
@@ -469,9 +542,9 @@ function Repo({
           busy={busy}
           lock={hold}
           close={() => manage(undefined)}
-          done={(message, saved) => {
+          done={(message) => {
             manage(undefined);
-            setUndo(saved);
+
             changeSelection("");
             chooseFile(undefined);
             refresh();
@@ -500,11 +573,6 @@ function Repo({
       {(error || notice) && (
         <div className={error ? "port-warn" : "port-success"} role="status">
           {error || notice}
-          {undo && (
-            <button disabled={busy} onClick={() => write("undo_discard")}>
-              撤销丢弃
-            </button>
-          )}
           <button
             onClick={() => {
               setError("");
@@ -634,7 +702,7 @@ function Repo({
           )}
         </aside>
       </div>
-      {file && (
+      {file && !editing && (
         <RepositoryLayoutProvider repositoryPath={path}>
           <div className={"diff-pane" + (maximized ? " expanded" : "")}>
             <DiffPanel

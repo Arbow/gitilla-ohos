@@ -27,7 +27,7 @@ with zipfile.ZipFile(hap) as z:
  assert z.read(icon)==Path('harmony/AppScope/'+icon).read_bytes()
  assert b'gitilla_harmony.png' in z.read('resources.index')
  assert 'Gitilla 鸿蒙版'.encode() in z.read('resources.index')
- for test in [b'GraphQA',b'gitillaTestTerm',b'qaweb.js',b'github.com/octocat/Hello-World.git',b'000-Gitilla-QA-',b'Gitilla \xc2\xb7 Port']:
+ for test in [b'GraphQA',b'gitillaTestTerm',b'qaweb.js',b'github.com/octocat/Hello-World.git',b'000-Gitilla-QA-',b'000-Gitilla-Check-',b'Gitilla \xc2\xb7 Port']:
   assert all(test not in z.read(name) for name in z.namelist() if name.endswith(('.abc','.js','.html','.index')))
  print('Verified manifest, executable files, brand and web assets',m['app']['versionCode'])
 print(hashlib.sha256(hap.read_bytes()).hexdigest(),hap.name)

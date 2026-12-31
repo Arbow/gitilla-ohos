@@ -95,6 +95,7 @@ pub fn manage(p: &Path, r: &Request) -> Result<Value> {
     }
     let target = base.join(folder);
     let dest = target.to_str().ok_or("工作树路径无效")?;
+    crate::trust_destination(&target)?;
     if r.op == "tree_add" {
         if target.symlink_metadata().is_ok() {
             return Err("目录已存在".into());

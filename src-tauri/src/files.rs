@@ -268,8 +268,17 @@ pub fn file_action(
         checked_path(root, file)?;
         if action == "create" {
             // Publishing with a hard link refuses a target created while the editor was open.
-            fs::hard_link(&temp, &target)
-                .map_err(|e| app_error!("files.error.wouldOverwrite", error = e))?;
+            if let Err(e) = fs::hard_link(&temp, &target) {
+                // Some picker-backed volumes do not implement hard links.
+                // Keep the same no-overwrite guarantee with exclusive creation.
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    return Err(app_error!("files.error.wouldOverwrite", error = e));
+                }
+                let mut new_file = options.open(&target)
+                    .map_err(|e| app_error!("files.error.wouldOverwrite", error = e))?;
+                new_file.write_all(content.as_bytes()).and_then(|_| new_file.sync_all())
+                    .map_err(|e| e.to_string())?;
+            }
         } else {
             if read_text(&target)? != expected.unwrap() {
                 return Err(app_error!("files.error.changedOnDisk"));

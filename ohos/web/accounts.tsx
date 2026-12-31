@@ -206,12 +206,14 @@ export function useSettings(path: string, locked: boolean) {
                 在克隆、抓取、拉取或推送窗口可选择保存令牌。系统凭据按完整 HTTPS
                 地址和用户名区分。在同一窗口可移除已保存的令牌。
               </p>
+              <h3>SSH 密钥</h3>
+              <p>使用 SSH 地址时，首次将指纹留空可查看服务器指纹。核对并填写后，系统会提示选择私钥。私钥和口令仅本次使用。</p>
             </div>
           ),
           gitlab: (
             <div className="identity-option">
               <h3>GitLab · GitHub · Forgejo</h3>
-              <p>可通过 HTTPS 同步仓库。流水线、议题和合并请求尚未接入。</p>
+              <p>可通过 HTTPS 或 SSH 同步仓库。流水线、议题和合并请求尚未接入。</p>
             </div>
           ),
           about: (

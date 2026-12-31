@@ -10,6 +10,7 @@ export type Prompt = { mode: Mode; name?: string; id?: string };
 type Remote = { name: string; url: string | null; push: string | null; separate: boolean };
 type Info = { branch: string; branches: string[]; upstream: string; counts: string[]; remotes: Remote[] };
 export function Actions({
+  files,
   disabled,
   path,
   id,
@@ -20,6 +21,7 @@ export function Actions({
   manage,
   browse,
 }: {
+  files: (() => void)[];
   disabled: boolean;
   path: string;
   id: string;
@@ -79,7 +81,9 @@ export function Actions({
         {item("git-branch", t("bisect.menu"), bisect)}
         {item("list-filter", t("activity.show"), () => tools("activity"))}
         {item("terminal", t("repository.openInTerminal"), () => tools("terminal"))}
-        {item("square-arrow-out-up-right", t("repository.openInEditor"))}
+        {item("square-pen", t("fileEditor.editFile"), files[0])}
+        {item("plus", t("fileEditor.createFile"), files[1])}
+        {item("trash-2", t("file.delete"), files[2])}
         {item("settings-2", "Remotes", () => ask({ mode: "remote" }))}
         <section className="repository-menu-info" aria-label={t("repository.information")}>
           <strong>{path.split("/").pop()}</strong>

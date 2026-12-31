@@ -24,6 +24,18 @@ async function dispatch<T>(op: string, args: object = {}): Promise<T> {
     op = "stash_save";
     args = { ...rest, summary: message, paths: paths || [] };
   }
+  if (op === "repository_file") {
+    const { filePath, expected, confirmed, ...rest } = args as {
+      filePath: string;
+      expected?: string | null;
+      confirmed?: boolean;
+    };
+    args = { ...rest, file: filePath, original: expected, confirm: !!confirmed };
+  }
+  if (op === "repository_undo") {
+    const { id, confirmed, ...rest } = args as { id: number; confirmed: boolean };
+    args = { ...rest, step: id, confirm: confirmed };
+  }
   const body = JSON.stringify({ ...args, op });
   let id = graphHost.start(body);
   // Only retry a rejected poll, never reissue a dispatched mutation.

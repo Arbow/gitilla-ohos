@@ -192,6 +192,7 @@ pub(super) fn create(parent: &Path, job: &Path, r: &Request) -> Result<Value> {
         return Err("请输入工作区内的新文件夹名称".into());
     }
     if r.op == "init" {
+        crate::trust_destination(&parent.join(name))?;
         crate::init::init_repository(parent, name, &r.branch)?;
     } else {
         if !r.branch.is_empty() {
