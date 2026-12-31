@@ -85,7 +85,7 @@ fn count_changes(path: &Path) -> Option<usize> {
     })
 }
 
-fn list_worktrees_raw(root: &Path) -> Result<Vec<Worktree>, String> {
+pub(crate) fn list_worktrees_raw(root: &Path) -> Result<Vec<Worktree>, String> {
     let output = git(root, &["worktree", "list", "--porcelain"])?;
     if !output.status.success() {
         return Err(failure(&output, "worktrees.error.listFailed"));

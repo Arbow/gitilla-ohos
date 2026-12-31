@@ -636,3 +636,12 @@
 .branch-deletion p {
   margin: 10px 0;
 }
+.collection {width:min(520px,90vw)}
+.collection header { margin-bottom:16px }
+.collection-list { overflow:auto; max-height:34vh; border-block:1px solid var(--border); padding:6px 0 }
+.collection-list label,.tree-row { padding:6px 2px; overflow-wrap:anywhere }
+.collection-list .check { display:flex; flex-wrap:wrap }
+.collection-list small { margin-left:auto; color:var(--muted); max-width:60% }
+.collection .tree-row {display:flex; align-items:center; gap:6px}
+.collection .tree-row button:first-child { margin-right:auto; white-space:normal; text-align:left; overflow-wrap:anywhere }
+.collection footer button { flex-shrink:0 }

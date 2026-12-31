@@ -1,3 +1,4 @@
+import { Collection } from "./collection";
 import CommandPalette, { type Command, paletteEvent } from "../../src/CommandPalette";
 import RepositoryTabs, { type TabStatus } from "../../src/RepositoryTabs";
 import TerminalPanel from "../../src/TerminalPanel";
@@ -136,6 +137,13 @@ function Repo({
     setError("");
     setRevision((r) => r + 1);
   };
+  useEffect(() => {
+    const receive = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === path) refresh();
+    };
+    window.addEventListener("gitilla-refresh", receive);
+    return () => window.removeEventListener("gitilla-refresh", receive);
+  }, [path]);
   const changeSelection = (next: string) => {
     if (next === id) return;
     select(next);
@@ -338,15 +346,13 @@ function Repo({
   const searchCommands = useCallback(
     async (query: string) => {
       const rows = await invoke<History["commits"]>("repository_search_commits", { path, query });
-      return rows
-        .slice(0, 200)
-        .map((c) => ({
-          id: "commit-" + c.id,
-          label: c.subject,
-          kind: "commit" as const,
-          detail: c.id.slice(0, 10),
-          run: () => changeSelection(c.id),
-        }));
+      return rows.slice(0, 200).map((c) => ({
+        id: "commit-" + c.id,
+        label: c.subject,
+        kind: "commit" as const,
+        detail: c.id.slice(0, 10),
+        run: () => changeSelection(c.id),
+      }));
     },
     [path, id],
   );
@@ -705,6 +711,7 @@ function Repo({
 }
 
 function App() {
+  const [panel, showPanel] = useState<"groups" | "trees">();
   const [workspace, setWorkspace] = useState<Workspace>();
   const [path, selectPath] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
@@ -821,6 +828,32 @@ function App() {
   return (
     <>
       {settings.dialog}
+      {panel && workspace && (
+        <Collection
+          all={workspace.paths}
+          tabs={paths}
+          path={path}
+          trees={panel === "trees"}
+          close={() => showPanel(undefined)}
+          open={(list) => {
+            showPanel(undefined);
+            setTabs(Array.from(new Set([...paths, ...list])), list[0]);
+          }}
+          update={(p, added) => {
+            setWorkspace((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    paths: added
+                      ? [...new Set([...prev.paths, p])].sort()
+                      : prev.paths.filter((v) => v !== p),
+                  }
+                : prev,
+            );
+            setFilter("");
+          }}
+        />
+      )}
       {confirm && (
         <dialog className="sync-dialog" ref={dialog} onCancel={() => askClose(undefined)}>
           <header>
@@ -896,6 +929,18 @@ function App() {
                 <Icon name="plus" size={14} />
                 新建
               </button>
+            </div>
+          )}
+          {workspace && workspace.paths.length > 0 && (
+            <div className="create-actions">
+              <button disabled={locked || pending} onClick={() => showPanel("groups")}>
+                分组与同步
+              </button>
+              {workspace.parent && (
+                <button disabled={locked || pending || !path} onClick={() => showPanel("trees")}>
+                  工作树
+                </button>
+              )}
             </div>
           )}
           <div className="port-group">

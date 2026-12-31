@@ -205,6 +205,50 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   w.document.querySelectorAll(".close-repository-tab")[1].click();
   await pause();
   assert.equal(w.document.querySelectorAll(".repository-tab").length, 1);
+  (await wait(".create-actions button")).click();
+  type(await wait('.collection input[aria-label="分组名称"]'), "Fixtures");
+  await pause();
+  (await wait(".collection footer button")).click();
+  await wait(".collection select option:nth-child(2)");
+  (await wait(".collection header button")).click();
+  await pause();
+  (await wait(".create-actions button")).click();
+  assert.equal((await wait('.collection input[aria-label="分组名称"]')).value, "Fixtures");
+  (await wait(".collection header button")).click();
+  process.env.GITILLA_TEST_FILES = "1";
+  git("remote", "set-url", "origin", require("url").pathToFileURL(other).href);
+  cp.execFileSync("git", [
+    "-C",
+    other,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=qa@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "server",
+  ]);
+  (await wait(".create-actions button")).click();
+  await wait(".collection-list input");
+  const boxes = w.document.querySelectorAll(".collection-list input");
+  if (!boxes[1].checked) boxes[1].click();
+  await pause();
+  for (let i = 0; i < 2; i++) {
+    (await wait(".collection footer:last-child button")).click();
+    await pause();
+  }
+  for (
+    let n = 0;
+    n < 100 && !w.document.querySelector(".collection").textContent.includes("请指定远程地址");
+    n++
+  )
+    await pause();
+  assert(w.document.querySelector(".collection").textContent.includes("已抓取"));
+  assert(w.document.querySelector(".collection").textContent.includes("请指定远程地址"));
+  assert(git("rev-parse", "refs/remotes/origin/main"));
+  (await wait(".collection header button")).click();
+  console.log("PASS: group persistence and sequential batch fetch, per-repo failures");
   console.log("PASS: command palette, independent tabs, draft preservation and close");
   console.log("PASS: remote configuration, push confirmation and transient credential");
   console.log(

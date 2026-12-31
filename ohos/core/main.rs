@@ -5,6 +5,7 @@ mod app_error;
 mod actions;
 #[path = "../../src-tauri/src/branches.rs"]
 mod branches;
+mod linked;
 mod sequence;
 #[path = "../../src-tauri/src/sequencer.rs"]
 mod sequencer;
@@ -72,6 +73,7 @@ use std::{env, io::Read, path::Path};
 struct Request {
     op: String,
     folder: String,
+    workspace_root: String,
     depth: i32,
     remote: String,
     url: String,
@@ -125,18 +127,18 @@ struct Request {
 // The host supplies the root and mode independently of web content. Never
 // accept arbitrary paths, executables, Git subcommands or options from JS.
 fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
-    if !path.is_absolute()
-        || !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-        || !std::fs::symlink_metadata(path.join(".git")).is_ok_and(|m| m.is_dir())
-    {
-        return Err("请选择含 .git 目录的本地仓库根目录".into());
-    }
+    linked::common(path, &r.workspace_root)?;
     if !r.id.is_empty()
         && (!matches!(r.id.len(), 40 | 64) || !r.id.bytes().all(|b| b.is_ascii_hexdigit()))
     {
         return Err("无效提交".into());
     }
     match r.op.as_str() {
+        "tree_check" => Ok(json!(true)),
+        "tree_list" => linked::manage(path, &r),
+        "tree_add" | "tree_remove" | "tree_lock" | "tree_unlock" if writable => {
+            linked::manage(path, &r)
+        }
         "open" => Ok(json!(repository::inspect_repository(path)?)),
         "repository_history" => Ok(json!(history::read_graph_page(
             path,
@@ -353,7 +355,11 @@ fn main() {
                 || actions::WRITES.contains(&request.op.as_str())
                 || matches!(
                     request.op.as_str(),
-                    "amend"
+                    "tree_add"
+                        | "tree_remove"
+                        | "tree_lock"
+                        | "tree_unlock"
+                        | "amend"
                         | "stash_save"
                         | "stash_apply"
                         | "stash_drop"

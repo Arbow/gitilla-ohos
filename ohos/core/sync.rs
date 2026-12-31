@@ -265,7 +265,7 @@ fn do_network(
     // libgit2 requires the pack directory even for a loose-only repository.
     // Never follow a redirected objects directory outside the selected root.
     if job.is_none() {
-        let objects = p.join(".git/objects");
+        let objects = crate::linked::common(p, &r.workspace_root)?.join("objects");
         let pack = objects.join("pack");
         if !objects.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             return Err("仓库对象目录不可用".into());

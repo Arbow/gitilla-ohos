@@ -10,6 +10,7 @@ interface Workspace { paths: string[]; saved: boolean; parent: string }
 interface Action {
   id?: number; cols?: number; rows?: number; data?: string;
   op: string; path?: string; username?: string; url?: string; token?: string;
+  workspaceRoot?: string;
   sshKey?: string; fingerprint?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
 }
@@ -68,7 +69,14 @@ class Host {
           if (name.startsWith('.') || name === 'node_modules') { continue; }
           const candidate = root + '/' + name;
           try {
-            if (fs.lstatSync(candidate).isDirectory() && fs.accessSync(candidate + '/.git') && fs.lstatSync(candidate + '/.git').isDirectory()) { paths.push(candidate); }
+            if (!fs.lstatSync(candidate).isDirectory() || !fs.accessSync(candidate + '/.git')) { continue; }
+            const marker = fs.lstatSync(candidate + '/.git');
+            if (marker.isDirectory()) { paths.push(candidate); }
+            else if (marker.isFile()) {
+              const check: Action = { op: 'tree_check', workspaceRoot: root };
+              const raw: string = await entry.request(candidate,'read',this.context.filesDir,JSON.stringify(check));
+              if (!(JSON.parse(raw) as Reply).error) { paths.push(candidate); }
+            }
           } catch {}
         }
       }
@@ -97,6 +105,7 @@ class Host {
   }
   private async dispatch(body: string): Promise<string> {
     const action = JSON.parse(body) as Action;
+    action.workspaceRoot = this.parent;
     const path = action.path || '';
     if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
     if (this.choosing && action.op !== 'terminal_read' && action.op !== 'terminal_close') { return '{"error":"正在选择工作区"}'; }
@@ -164,6 +173,15 @@ class Host {
       }
       const mode = create ? 'create' : sync ? 'network' : 'workspace';
       const raw: string = await entry.request(path,mode,job || this.context.filesDir,JSON.stringify(action));
+      if (action.op === 'tree_add' || action.op === 'tree_remove') {
+        const tree = JSON.parse(raw) as Reply;
+        if (tree.error) { return raw; }
+        const target = this.parent + '/' + action.folder;
+        if (!this.parent || tree.data !== target) { return '{"error":"工作树目录校验失败"}'; }
+        this.repositories = this.repositories.filter((p: string) => p !== target);
+        if (action.op === 'tree_add') { this.repositories.push(target); }
+        return raw;
+      }
       if (!create && !save) { return raw; }
       const result = JSON.parse(raw) as Reply;
       if (result.error) { return raw; }
