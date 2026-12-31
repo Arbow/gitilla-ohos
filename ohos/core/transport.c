@@ -7,7 +7,8 @@
 #include <unistd.h>
 struct auth {
   const char *url, *user, *token;
-  int attempted, rejected;
+  int attempted, rejected, stale;
+  const char *lease;
   const char *key, *current;
   const unsigned char *pin;
   unsigned char *observed;
@@ -70,6 +71,15 @@ static int credentials(git_credential **out, const char *url,
     return GIT_EAUTH;
   return git_credential_userpass_plaintext_new(out, a->user, a->token);
 }
+// The server advertises its actual old object here, before pack transfer.
+static int negotiate(const git_push_update **updates, size_t n, void *payload) {
+  struct auth *a = payload;
+  if (n != 1 || git_oid_strcmp(&updates[0]->src, a->lease)) {
+    a->stale = 1;
+    return GIT_EUSER;
+  }
+  return 0;
+}
 static int update(const char *ref, const char *status, void *data) {
   if (status)
     ((struct auth *)data)->rejected = 1;
@@ -131,7 +141,7 @@ int transfer(const char *root, const char *ca, const char *url,
              const char *user, const char *token, char *refspec, int push,
              const char *job, int depth, const char *key,
              const unsigned char *pin, unsigned char *observed, int recursive,
-             size_t origin_len) {
+             size_t origin_len, const char *lease, int prune) {
   git_repository *repo = NULL;
   git_remote *remote = NULL;
   git_strarray refs = {&refspec, 1};
@@ -195,6 +205,10 @@ int transfer(const char *root, const char *ca, const char *url,
     opts.callbacks.credentials = credentials;
     if (key)
       opts.callbacks.certificate_check = host_check;
+    if (*lease) {
+      a.lease = lease;
+      opts.callbacks.push_negotiation = negotiate;
+    }
     opts.callbacks.push_update_reference = update;
     opts.callbacks.payload = &a;
     rc = git_remote_push(remote, &refs, &opts);
@@ -208,7 +222,7 @@ int transfer(const char *root, const char *ca, const char *url,
     if (key)
       opts.callbacks.certificate_check = host_check;
     opts.callbacks.payload = &a;
-    opts.prune = GIT_FETCH_NO_PRUNE;
+    opts.prune = prune ? GIT_FETCH_PRUNE : GIT_FETCH_NO_PRUNE;
     rc = git_remote_fetch(remote, &refs, &opts, "Gitilla fetch");
   }
 result:
@@ -216,6 +230,8 @@ result:
     rc = -101;
   if (rc == GIT_ECERTIFICATE)
     rc = -103;
+  if (a.stale)
+    rc = -107;
   if (a.mismatch)
     rc = -105;
   if (a.cancelled)

@@ -264,6 +264,21 @@ export function Manage({
                       </select>
                     </label>
                     <div>
+                      <label>
+                        移出 Stash 的文件
+                        <input
+                          placeholder="仓库相对路径"
+                          value={text}
+                          onChange={(e) => type(e.target.value)}
+                        />
+                      </label>
+                      {action(
+                        "stash_remove_file",
+                        "移除此文件",
+                        { id: selected, file: text },
+                        true,
+                        !text || !selected,
+                      )}
                       {["apply", "pop", "drop"].map((k, i) => (
                         <span key={k} className={request.action === k ? "preferred" : ""}>
                           {action(

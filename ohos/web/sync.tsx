@@ -98,6 +98,9 @@ export function Actions({
   );
 }
 export function Sync({
+  author,
+  email,
+  onFailure,
   path,
   prompt,
   busy,
@@ -106,6 +109,9 @@ export function Sync({
   done,
 }: {
   path: string;
+  author: string;
+  email: string;
+  onFailure: () => void;
   prompt: Prompt;
   busy: boolean;
   lock: (v: boolean) => void;
@@ -120,6 +126,15 @@ export function Sync({
   const [name, rename] = useState("");
   const [address, edit] = useState("");
   const [error, warn] = useState("");
+  const [strategy, strat] = useState("ff-only"),
+    [autoStash, stash] = useState(false),
+    [force, overwrite] = useState(false),
+    [prune, pruning] = useState(false),
+    [lease, pin] = useState("");
+  useEffect(() => {
+    ask("");
+    pin("");
+  }, [mode, remote, target, force, strategy, autoStash, prune]);
   const [track, bind] = useState(false);
   const [confirm, ask] = useState("");
   const { skipHooks } = useGitPreferences();
@@ -169,6 +184,19 @@ export function Sync({
   }, [path]);
   async function run(op: string) {
     if (busy || !info) return;
+    if (op === "push" && force && !lease) {
+      lock(true);
+      try {
+        const oid = await invoke<string>("lease_info", { path, remote, branch: info.branch, target });
+        pin(oid);
+        ask(op);
+      } catch (e) {
+        warn(String(e));
+      } finally {
+        lock(false);
+      }
+      return;
+    }
     if ((op === "push" || op === "merge_ff" || op === "remote_remove" || op === "pull") && op !== confirm) {
       ask(op);
       return;
@@ -178,7 +206,15 @@ export function Sync({
     ask("");
     try {
       const network = ["push", "fetch", "pull"].includes(op);
-      await invoke(op, {
+      const result = await invoke(op, {
+        author,
+        email,
+        action: op === "pull" ? strategy : "",
+        autoStash,
+        prune,
+        force: op === "push" && force,
+        lease,
+        confirm: op === confirm,
         path,
         remote: remote || name.trim(),
         url: network ? endpoint : address.trim(),
@@ -190,16 +226,18 @@ export function Sync({
         skipHooks,
       });
       done(
-        (
-          {
-            merge_ff: "已快进合并或当前分支已是最新",
-            branch_create: "已创建并切换分支",
-            branch_switch: "已切换分支",
-            fetch: "已抓取远程引用",
-            push: "已推送",
-            pull: "已同步，当前分支已是最新",
-          } as Record<string, string>
-        )[op] || "已更新远程配置",
+        typeof result === "string"
+          ? result
+          : (
+              {
+                merge_ff: "已快进合并或当前分支已是最新",
+                branch_create: "已创建并切换分支",
+                branch_switch: "已切换分支",
+                fetch: "已抓取远程引用",
+                push: "已推送",
+                pull: "已同步，当前分支已是最新",
+              } as Record<string, string>
+            )[op] || "已更新远程配置",
       );
       if (op.startsWith("remote_")) {
         const updated = await invoke<Info>("sync_info", { path });
@@ -207,6 +245,8 @@ export function Sync({
         if (updated.remotes.length && prompt.mode !== "remote") change(prompt.mode);
       } else close();
     } catch (e) {
+      if (op === "pull") onFailure();
+      pin("");
       warn(e instanceof Error ? e.message : String(e));
     } finally {
       lock(false);
@@ -342,15 +382,52 @@ export function Sync({
                       推送成功后设置为上游
                     </label>
                   )}
+                  {mode === "fetch" && (
+                    <label className="check">
+                      <input type="checkbox" checked={prune} onChange={(e) => pruning(e.target.checked)} />
+                      清理已失效的远程跟踪分支
+                    </label>
+                  )}
+                  {mode === "push" && !r?.separate && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={force}
+                        onChange={(e) => overwrite(e.target.checked)}
+                      />
+                      带租约强制推送（需先抓取）
+                    </label>
+                  )}
+                  {mode === "pull" && (
+                    <>
+                      <label>
+                        拉取策略
+                        <select value={strategy} onChange={(e) => strat(e.target.value)}>
+                          <option value="ff-only">仅快进</option>
+                          <option value="merge">合并</option>
+                          <option value="rebase">变基</option>
+                        </select>
+                      </label>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={autoStash}
+                          onChange={(e) => stash(e.target.checked)}
+                        />
+                        自动暂存并恢复已跟踪文件
+                      </label>
+                    </>
+                  )}
                   {auth.fields}
                   {confirm === "push" && (
                     <p>
-                      确认把 {info.branch} 推送到 {remote}/{target}？不会强制覆盖。
+                      确认把 {info.branch} 推送到 {remote}/{target}？
+                      {force ? "将覆盖远程历史，预期远端 " + lease : "不会强制覆盖。"}
                     </p>
                   )}
                   {confirm === "pull" && (
                     <p>
-                      确认从 {remote}/{target} 快进更新 {info.branch}？有本地改动或分叉时停止。
+                      确认从 {remote}/{target} 按 {strategy} 更新 {info.branch}？
                     </p>
                   )}
                   <footer>

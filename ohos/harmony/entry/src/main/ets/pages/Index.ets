@@ -160,7 +160,7 @@ class Host {
     action.sshKey = '';
     const state = action.op === 'repository_undo_state';
     if (state && !this.journals.has(path)) { return '{"data":{"undo":null,"redo":null}}'; }
-    const record = ['commit','amend','undo_commit','branch_create','branch_switch','branch_checkout',
+    const record = ['repository_reword','repository_squash','stash_remove_file','commit','amend','undo_commit','branch_create','branch_switch','branch_checkout',
       'checkout_detached','branch_rename','branch_delete','delete_locals','tag_create','tag_delete',
       'stash_save','stash_drop','pull','merge_ff','reset','discard','repository_undo'].includes(action.op) ||
       (action.op === 'repository_commit_operation' && action.action !== 'status');

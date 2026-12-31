@@ -25,6 +25,8 @@ unsafe extern "C" {
         observed: *mut u8,
         recursive: i32,
         origin_len: usize,
+        lease: *const c_char,
+        prune: i32,
     ) -> i32;
 }
 pub(super) fn read(p: &Path, args: &[&str]) -> Result<String> {
@@ -301,6 +303,12 @@ fn do_network(
     else {
         return Err("参数无效".into());
     };
+    let lease = CString::new(if r.op == "push" && r.force {
+        r.lease.as_str()
+    } else {
+        ""
+    })
+    .map_err(|_| "无效租约")?;
     // All strings remain alive until this synchronous call returns.
     let rc = unsafe {
         transfer(
@@ -322,6 +330,8 @@ fn do_network(
             observed.as_mut_ptr(),
             r.recursive as i32,
             origin_len,
+            lease.as_ptr(),
+            (r.prune && r.op == "fetch") as i32,
         )
     };
     match rc {
@@ -332,6 +342,7 @@ fn do_network(
         )),
         -106 => Err("主仓库已克隆，子模块未全部检出。请检查同源地址、权限与递归限制。".into()),
         -101 if ssh.is_some() => Err("SSH 密钥认证失败，请检查用户名、私钥格式与口令".into()),
+        -107 => Err("远程分支已更新，已停止覆盖。请重新抓取并检查。".into()),
         -104 => Err("克隆已取消".into()),
         -101 => Err("远端需要认证或认证失败，请填写用户名与访问令牌".into()),
         -102 => Err("远端拒绝推送，请先抓取并检查分支保护和提交历史".into()),
@@ -451,21 +462,72 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
     let tracking = format!("refs/remotes/{n}/{target}");
     let remote_ref = format!("refs/heads/{target}");
     let local = format!("refs/heads/{b}");
+    if op == "lease_info" {
+        if push != url {
+            return Err("独立推送地址不支持使用抓取地址的租约".into());
+        }
+        return Ok(json!(
+            read(p, &["rev-parse", "--verify", &tracking]).map_err(|_| "请先抓取目标分支")?
+        ));
+    }
     if op == "pull" {
-        clean(p)?;
+        if r.auto_stash {
+            ensure_idle(p)?
+        } else {
+            clean(p)?
+        }
+        if !r.email.is_empty() {
+            crate::set_identity(r)?
+        }
         network(p, r, &url, &format!("+{remote_ref}:{tracking}"), false)?;
         if head(p)? != b {
             return Err("分支已改变，已停止拉取".into());
         }
-        return fast_forward(p, &tracking);
+        if r.action.is_empty() && !r.auto_stash {
+            return fast_forward(p, &tracking);
+        }
+        let mut args = match r.action.as_str() {
+            "merge" => vec!["merge", "--ff", "--no-edit"],
+            "rebase" => vec!["rebase", "--no-update-refs"],
+            "" | "ff-only" => vec!["merge", "--ff-only", "--no-edit"],
+            _ => return Err("未知拉取策略".into()),
+        };
+        args.push(if r.auto_stash {
+            "--autostash"
+        } else {
+            "--no-autostash"
+        });
+        args.push(&tracking);
+        let result = git(p, &args)?;
+        if !read(p, &["ls-files", "-u"])?.is_empty() {
+            return Ok(json!("拉取存在冲突，请处理冲突后检查 Stash"));
+        }
+        if !result.status.success() {
+            return Err("抓取完成，整合未完成，请检查分叉或仓库状态".into());
+        }
+        return Ok(json!(true));
     } else if op == "push" {
         ensure_idle(p)?;
         let old = read(p, &["rev-parse", "--verify", &local])?;
-        network(p, r, &push, &format!("{local}:{remote_ref}"), true)?;
+        let plus = if r.force {
+            if !r.confirm
+                || url != push
+                || r.lease.len() != 40
+                || !r.lease.bytes().all(|c| c.is_ascii_hexdigit())
+                || read(p, &["rev-parse", "--verify", &tracking])? != r.lease
+            {
+                return Err("请重新抓取并确认目标分支".into());
+            }
+            "+"
+        } else {
+            ""
+        };
+        network(p, r, &push, &format!("{plus}{local}:{remote_ref}"), true)?;
         if push == url {
             let reference = read(p, &["rev-parse", "--verify", &tracking])
                 .unwrap_or_else(|_| "0".repeat(old.len()));
-            if reference == "0".repeat(old.len())
+            if (r.force && reference == r.lease)
+                || reference == "0".repeat(old.len())
                 || git(p, &["merge-base", "--is-ancestor", &reference, &old])?
                     .status
                     .success()

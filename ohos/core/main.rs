@@ -9,13 +9,11 @@ mod branches;
 mod files;
 mod journal;
 mod linked;
-#[cfg(test)]
 #[path = "../../src-tauri/src/reword.rs"]
 mod reword;
 mod sequence;
 #[path = "../../src-tauri/src/sequencer.rs"]
 mod sequencer;
-#[cfg(test)]
 #[path = "../../src-tauri/src/squash.rs"]
 mod squash;
 #[path = "../../src-tauri/src/undo.rs"]
@@ -90,6 +88,9 @@ struct Request {
     direction: String,
     step: u64,
     depth: i32,
+    lease: String,
+    prune: bool,
+    auto_stash: bool,
     remote: String,
     url: String,
     username: String,
@@ -157,6 +158,35 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
             r.original.as_deref(),
             r.confirm
         )?)),
+        "repository_reword_preview" => Ok(json!(reword::preview_reword(path, &r.id)?)),
+        "repository_squash_preview" => Ok(json!(squash::preview_squash(path, &r.ids)?)),
+        "repository_reword" | "repository_squash" if writable => {
+            if !r.email.is_empty() {
+                set_identity(&r)?
+            }
+            if r.op == "repository_reword" {
+                Ok(json!(reword::reword_commit(
+                    path,
+                    &r.id,
+                    &r.summary,
+                    &r.description,
+                    &r.expected_head,
+                    r.confirm
+                )?))
+            } else {
+                Ok(json!(squash::squash_commits(
+                    path,
+                    &r.ids,
+                    &r.summary,
+                    &r.description,
+                    &r.expected_head,
+                    r.confirm
+                )?))
+            }
+        }
+        "stash_remove_file" if writable && !r.id.is_empty() => {
+            Ok(json!(stash::remove_stash_file(path, &r.id, &r.file)?))
+        }
         "tree_check" => Ok(json!(true)),
         "tree_list" => linked::manage(path, &r),
         "tree_add" | "tree_remove" | "tree_lock" | "tree_unlock" if writable => {
@@ -287,7 +317,7 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
             actions::run(path, &r)
         }
         _ if writable && actions::WRITES.contains(&r.op.as_str()) => actions::run(path, &r),
-        "identity" | "sync_info" => sync::run(path, &r),
+        "identity" | "sync_info" | "lease_info" => sync::run(path, &r),
         _ if writable => sync::run(path, &r),
         _ => Err("只读仓库或操作不可用".into()),
     }
@@ -393,7 +423,10 @@ fn main() {
                 || actions::WRITES.contains(&request.op.as_str())
                 || matches!(
                     request.op.as_str(),
-                    "repository_file"
+                    "repository_reword"
+                        | "repository_squash"
+                        | "stash_remove_file"
+                        | "repository_file"
                         | "repository_undo"
                         | "tree_add"
                         | "tree_remove"

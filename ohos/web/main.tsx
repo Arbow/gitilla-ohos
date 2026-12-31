@@ -1,3 +1,5 @@
+import RewordDialog from "../../src/RewordDialog";
+import SquashDialog from "../../src/SquashDialog";
 import FileEditor, { FileDialog, type FileRequest, type FileDraft } from "../../src/FileEditor";
 import useUndo from "../../src/UndoControls";
 import { Collection } from "./collection";
@@ -73,6 +75,8 @@ function Repo({
 
   const [operation, manage] = useState<Operation>();
   const [amend, setAmend] = useState("");
+  const [reword, rewrite] = useState<string>(),
+    [squash, combine] = useState<string[]>();
   const [edit, openEditor] = useState<FileRequest>();
   const [editing, begin] = useState<FileDraft>();
   function finishEdit() {
@@ -487,6 +491,36 @@ function Repo({
         />
       </div>
       {undo.dialog}
+      {reword && (
+        <RewordDialog
+          commitId={reword}
+          repositoryPath={path}
+          busy={busy}
+          operation={diffLock}
+          onBusyChange={hold}
+          onClose={() => rewrite(undefined)}
+          onRefresh={refresh}
+          onReworded={(v) => {
+            rewrite(undefined);
+            changeSelection(v);
+          }}
+        />
+      )}
+      {squash && (
+        <SquashDialog
+          commitIds={squash}
+          repositoryPath={path}
+          busy={busy}
+          operation={diffLock}
+          onBusyChange={hold}
+          onClose={() => combine(undefined)}
+          onRefresh={refresh}
+          onSquashed={(v) => {
+            combine(undefined);
+            changeSelection(v);
+          }}
+        />
+      )}
       {edit && (
         <FileDialog
           request={edit}
@@ -554,6 +588,9 @@ function Repo({
       )}
       {prompt && (
         <Sync
+          author={author}
+          email={email}
+          onFailure={refresh}
           path={path}
           prompt={prompt}
           busy={busy}
@@ -604,6 +641,8 @@ function Repo({
               else manage({ mode: "branches", name: ref.name });
             }}
             onCherryPick={(commits) => seq.open("cherry-pick", commits, head, branch || null)}
+            onReword={rewrite}
+            onSquash={combine}
             onRevert={(commit) => seq.open("revert", [commit], head, branch || null)}
             onRebase={(onto, interactive) => void seq.openRebase(onto, interactive, head, branch || null)}
             onDrop={(ids, onto) => void seq.openRebase(onto, true, head, branch || null, ids)}

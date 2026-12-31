@@ -24,6 +24,14 @@ async function dispatch<T>(op: string, args: object = {}): Promise<T> {
     op = "stash_save";
     args = { ...rest, summary: message, paths: paths || [] };
   }
+  if (/^repository_(squash|reword)(_preview)?$/.test(op)) {
+    const { commitId, commitIds, confirmed, ...rest } = args as {
+      commitId?: string;
+      commitIds?: string[];
+      confirmed?: boolean;
+    };
+    args = { ...rest, id: commitId, ids: commitIds, confirm: !!confirmed };
+  }
   if (op === "repository_file") {
     const { filePath, expected, confirmed, ...rest } = args as {
       filePath: string;
