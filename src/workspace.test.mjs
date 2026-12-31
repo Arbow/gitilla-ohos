@@ -229,12 +229,13 @@ test('commit details show historical metadata, escaped message and read-only fil
   assert.match(empty, /non modifica file/);
 });
 
-test('Italian and English catalogs cover UI keys with matching placeholders', async () => {
+test('Italian, English and Chinese catalogs cover UI keys with matching placeholders', async () => {
   const { catalogs, translate, resolveLanguage } = await server.ssrLoadModule('/src/i18n.tsx');
   assert.deepEqual(Object.keys(catalogs.it).sort(), Object.keys(catalogs.en).sort());
+  assert.deepEqual(Object.keys(catalogs.zh).sort(), Object.keys(catalogs.en).sort());
   for (const key of Object.keys(catalogs.it)) {
     assert.match(key, /^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9_]*)+$/, `translation keys must be semantic English identifiers: ${key}`);
-    for (const language of ['it', 'en']) {
+    for (const language of ['it', 'en', 'zh']) {
       assert.equal(typeof catalogs[language][key], 'string');
       assert(catalogs[language][key].length > 0, key);
       assert.deepEqual([...catalogs[language][key].matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort(), [...catalogs.it[key].matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort(), key);
@@ -250,6 +251,10 @@ test('Italian and English catalogs cover UI keys with matching placeholders', as
   assert.equal(translate('it', 'changes.stashSelected', { count: 3 }), 'Stash 3 file selezionati');
   assert.equal(translate('en', 'unknown message'), 'unknown message');
   assert.equal(translate('en', '__proto__'), '__proto__');
+  assert.equal(translate('zh', 'changes.stashSelected', { count: 3 }), '贮藏选中的 3 个文件');
+  assert.equal(translate('zh', 'changes.stashSelected', { count: 1 }), '贮藏选中的 1 个文件');
+  for (const locale of ['zh-Hans', 'zh-CN', 'zh_CN']) assert.equal(resolveLanguage(null, locale), 'zh');
+  assert.equal(resolveLanguage('zh', 'en-US'), 'zh');
   assert.equal(resolveLanguage('it', 'en-US'), 'it');
   assert.equal(resolveLanguage('en', 'it-IT'), 'en');
   assert.equal(resolveLanguage(null, 'en-GB'), 'en');
@@ -265,6 +270,7 @@ test('application messages switch language without changing paths or Git diagnos
   assert.equal(localizeMessage('en', 'Il file non appartiene più all’elenco selezionato o è in conflitto: src/Apri è.ts'), 'The file is no longer in the selected list or has conflicts: src/Apri è.ts');
   assert.equal(localizeMessage('it', 'Commit created · abc123'), 'Commit creato · abc123');
   assert.equal(localizeMessage('en', diagnostic), diagnostic);
+  assert.equal(localizeMessage('zh', `Pull non riuscito da origin/feature/è.\n${diagnostic}`), `从 origin/feature/è 拉取失败。\n${diagnostic}`);
 });
 
 test('real screens render in either language and preserve repository content', async () => {

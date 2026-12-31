@@ -5,10 +5,11 @@ import en from "./locales/en.json";
 
 export type Language = "it" | "en" | "zh";
 type Parameters = Record<string, string | number>;
-export const catalogs: Record<Language, Record<string, string>> = { it, en, zh: { ...en, ...zh } };
+export const catalogs: Record<Language, Record<string, string>> = { it, en, zh };
 export function resolveLanguage(saved: string | null, browser = "it"): Language {
   if (saved === "zh" || saved === "it" || saved === "en") return saved;
-  return browser.toLowerCase().split(/[-_]/)[0] === "en" ? "en" : "it";
+  const base = browser.toLowerCase().split(/[-_]/)[0];
+  return base === "en" || base === "zh" ? base : "it";
 }
 // A key with {count} holds the general ("other") form; `<key>_one` and the other CLDR categories
 // override it when the language needs a different wording for that number.

@@ -1,3 +1,4 @@
+import { useI18n } from "../../src/i18n";
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "./bridge";
 import { useCredentials } from "./create";
@@ -5,11 +6,11 @@ import { useGitPreferences } from "../../src/gitPreferences";
 import { Icon } from "../../src/WorkspaceControls";
 
 const titles = {
-  branches: "Branches",
-  tags: "Tags",
-  stash: "Stash",
-  files: "文件操作",
-  checkout: "Checkout",
+  branches: "pipelines.refGroup.branches",
+  tags: "sidebar.tagsHeading",
+  stash: "stash.title",
+  files: "file.actions",
+  checkout: "branch.checkoutTitle",
 };
 export type Operation = {
   mode: keyof typeof titles;
@@ -51,6 +52,7 @@ export function Manage({
   done: (message: string, undo?: string) => void;
 }) {
   const dlg = useRef<HTMLDialogElement>(null);
+  const { t } = useI18n();
   const { mode, file } = request;
   const { skipHooks } = useGitPreferences();
   const [refs, setRefs] = useState<Ref[]>([]),
@@ -206,7 +208,7 @@ export function Manage({
     >
       <header>
         <strong>
-          {titles[mode]} · {path.split("/").pop()}
+          {t(titles[mode])} · {path.split("/").pop()}
         </strong>
         <button disabled={busy} onClick={close} aria-label="关闭">
           <Icon name="x" />

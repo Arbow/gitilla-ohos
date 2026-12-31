@@ -54,6 +54,11 @@ w.graphHost = {
   start(s) {
     const req = JSON.parse(s),
       k = id++;
+    if (req.op === "platform" && ["openrouter","deepseek","zen"].includes(req.provider)) {
+      assert.equal(req.action, "status");
+      results.set(k, JSON.stringify({data:false}));
+      return k;
+    }
     if (req.op === "platform") {
       const data =
         req.action === "repos"
@@ -148,6 +153,32 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     w.document.querySelectorAll('.theme-settings [role="tab"]').length,
     9,
   );
+  (await wait(".theme-settings button[lang=zh]")).click();
+  await pause();
+  assert.equal(w.document.documentElement.lang, "zh");
+  assert.equal(w.localStorage.getItem("gitilla.language"), "zh");
+  assert.match(w.document.querySelector(".repo-metadata").textContent, /抓取.*合并.*分支.*标签.*贮藏/);
+  const gitTab = await wait("#settings-tab-git");
+  assert.equal(gitTab.textContent, "提交和推送");
+  gitTab.click();
+  const provider = await wait('.theme-settings select[aria-label="AI 供应商"]');
+  assert.deepEqual(Array.from(provider.options, o=>o.text), ["OpenRouter", "DeepSeek", "OpenCode Zen"]);
+  async function chooseProvider(el, id) {
+    el.value = id;
+    el.dispatchEvent(new w.Event("change", {bubbles:true}));
+    await pause();
+  }
+  await chooseProvider(provider, "deepseek");
+  const model = await wait('.theme-settings input[aria-label="模型"]');
+  assert.equal(model.value, "deepseek-flash");
+  type(model, "custom-model");
+  await pause();
+  await chooseProvider(provider, "zen");
+  assert.equal(model.value, "deepseek-v4-pro");
+  (await wait("#settings-tab-general")).click();
+  (await wait(".theme-settings button[lang=en]")).click();
+  await pause();
+  assert.equal(w.document.documentElement.lang, "en");
   (await wait(".theme-settings header button")).click();
   await pause();
   (await wait(".git-account-selector summary")).click();
@@ -182,6 +213,16 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   )
     await pause();
   assert.equal(w.document.querySelector(".composer .primary").disabled, false);
+  (await wait(".composer .ai-actions button")).click();
+  const ai = await wait('.assistant select[aria-label="AI 供应商"]');
+  assert.equal(ai.value,"zen");
+  type(await wait('.assistant input[type="password"]'),"fixture-only");
+  await chooseProvider(ai, "deepseek");
+  assert.equal(w.document.querySelector('.assistant input[type="password"]').value,"");
+  assert.equal(w.document.querySelector('.assistant input[aria-label="模型"]').value,"custom-model");
+  (await wait(".assistant header button")).click();
+  await pause();
+  console.log("PASS: Chinese menus, language switching, per-provider models and secret reset");
   w.document.querySelector(".composer .primary").click();
   await wait(".port-success");
   assert.equal(

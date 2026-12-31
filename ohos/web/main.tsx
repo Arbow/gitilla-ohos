@@ -63,7 +63,7 @@ function Repo({
   const terminalCommands = useRef<Command[]>([]);
   const [tool, showTool] = useState<"terminal" | "activity">();
   const [view, setView] = useState<"terminal" | "activity">("terminal");
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const [terminalDraft, prepare] = useState("");
   const [live, setLive] = useState(0);
   function show(which: "terminal" | "activity") {
@@ -333,9 +333,9 @@ function Repo({
   const fileTools = (["edit", "create", "delete"] as const).map((action) => ({
     id: "file-" + action,
     label: {
-      edit: "Edit file · 编辑文件",
-      create: "New file · 新建文件",
-      delete: "Delete file · 删除文件",
+      edit: t("fileEditor.editFile"),
+      create: t("fileEditor.newFile"),
+      delete: t("file.delete"),
     }[action],
     run: () => openEditor({ action, path: action === "create" ? "" : file?.file || "" }),
   }));
@@ -437,25 +437,37 @@ function Repo({
     return [
       ...(["branch", "remote", "fetch", "pull", "push"] as const).map((mode) => ({
         id: mode,
-        label: { branch: "Create branch", remote: "Remotes", fetch: "Fetch", pull: "Pull", push: "Push" }[
-          mode
-        ],
+        label: {
+          branch: t("branch.create"),
+          remote: t("sidebar.remotesHeading"),
+          fetch: t("fetch.title"),
+          pull: t("pull.title"),
+          push: t("push.title"),
+        }[mode],
         run: () => ask({ mode }),
       })),
       ...(["branches", "stash", "tags"] as const).map((mode) => ({
         id: mode,
-        label: { branches: "Branches", stash: "Stash", tags: "Tags" }[mode],
+        label: {
+          branches: t("pipelines.refGroup.branches"),
+          stash: t("stash.title"),
+          tags: t("sidebar.tagsHeading"),
+        }[mode],
         run: () => manage({ mode }),
       })),
-      { id: "settings", label: "Settings · 设置", run: () => settings.open("general") },
-      { id: "refresh", label: "Refresh · 刷新仓库", run: refresh },
-      { id: "worktree", label: "Working tree · 工作区", run: () => changeSelection("") },
-      { id: "merge", label: "Merge", disabled: mergeDisabled, run: () => merge(null) },
-      { id: "bisect", label: "Bisect", disabled: seq.toolsLocked, run: () => seq.openBisect() },
-      { id: "terminal", label: "Terminal · 终端", run: () => show("terminal") },
-      { id: "activity", label: "Activity · 活动日志", run: () => show("activity") },
+      { id: "settings", label: t("settings.title"), run: () => settings.open("general") },
+      { id: "refresh", label: t("common.refresh"), run: refresh },
+      { id: "worktree", label: t("workflows.preflight.workingTree"), run: () => changeSelection("") },
+      { id: "merge", label: t("merge.title"), disabled: mergeDisabled, run: () => merge(null) },
+      { id: "bisect", label: t("bisect.menu"), disabled: seq.toolsLocked, run: () => seq.openBisect() },
+      { id: "terminal", label: t("terminal.title"), run: () => show("terminal") },
+      { id: "activity", label: t("activity.title"), run: () => show("activity") },
       ...terminalCommands.current,
-      { id: "find-file", label: "Find file · 查找文件", run: () => find(true) },
+      {
+        id: "find-file",
+        label: language === "zh" ? "查找文件" : language === "it" ? "Trova file" : "Find file",
+        run: () => find(true),
+      },
       ...fileTools,
       ...undo.commands,
       ...sources.map((x) => ({
@@ -500,11 +512,11 @@ function Repo({
 
         <button disabled={busy} onClick={() => ask({ mode: "pull" })}>
           <Icon name="arrow-down" />
-          {language === "zh" ? "拉取" : "Pull"}
+          {t("pull.title")}
         </button>
         <button disabled={busy} onClick={() => ask({ mode: "push" })}>
           <Icon name="arrow-up" />
-          {language === "zh" ? "推送" : "Push"}
+          {t("push.title")}
         </button>
         <div className="grow" />
         <button onClick={() => setSearch({ query: "", advanced: false, id: Date.now() })}>
@@ -793,8 +805,9 @@ function Repo({
                 </div>
               )}
               <label className="amend">
-                <input type="checkbox" checked={!!amend} disabled={busy} onChange={toggleAmend} /> Amend{" "}
-                {amend ? amend.slice(0, 8) : "· 修改上次提交"}
+                <input type="checkbox" checked={!!amend} disabled={busy} onChange={toggleAmend} />{" "}
+                {t("commitForm.amendLastCommit")}
+                {amend && " · " + amend.slice(0, 8)}
               </label>
               <button
                 className="primary"

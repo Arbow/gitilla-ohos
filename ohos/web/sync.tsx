@@ -38,7 +38,7 @@ export function Actions({
   manage: (mode: "branches" | "tags" | "stash") => void;
   browse: () => void;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(e: PointerEvent) {
@@ -59,12 +59,7 @@ export function Actions({
         }}
       >
         <Icon name={icon} />
-        <span className="control-label">
-          {language === "zh" &&
-          ["Fetch", "Merge", "Branches", "Tags", "Stash", "Terminal", "Remotes"].includes(label)
-            ? t("platform." + label.toLowerCase())
-            : label}
-        </span>
+        <span className="control-label">{label}</span>
       </button>
     );
   }
@@ -83,21 +78,21 @@ export function Actions({
       <div>
         {item("git-branch", t("branch.create"), () => ask({ mode: "branch", id }))}
         {item("folder-git-2", t("repository.openTitle"), browse)}
-        {item("refresh-cw", "Fetch", () => ask({ mode: "fetch" }))}
+        {item("refresh-cw", t("fetch.title"), () => ask({ mode: "fetch" }))}
         {item("refresh-cw", auto ? "关闭定时抓取" : "每 5 分钟抓取 · HTTPS", schedule)}
         {item("search", "查找文件 · Ctrl+Shift+O", find)}
-        {item("git-merge", "Merge", merge)}
-        {item("git-branch", "Branches", () => manage("branches"))}
-        {item("tag", "Tags", () => manage("tags"))}
-        {item("archive", "Stash", () => manage("stash"))}
-        {item("terminal", "Terminal", () => tools("terminal"))}
+        {item("git-merge", t("merge.title"), merge)}
+        {item("git-branch", t("pipelines.refGroup.branches"), () => manage("branches"))}
+        {item("tag", t("sidebar.tagsHeading"), () => manage("tags"))}
+        {item("archive", t("stash.title"), () => manage("stash"))}
+        {item("terminal", t("terminal.title"), () => tools("terminal"))}
         {item("git-branch", t("bisect.menu"), bisect)}
         {item("list-filter", t("activity.show"), () => tools("activity"))}
         {item("terminal", t("repository.openInTerminal"), () => tools("terminal"))}
         {item("square-pen", t("fileEditor.editFile"), files[0])}
         {item("plus", t("fileEditor.createFile"), files[1])}
         {item("trash-2", t("file.delete"), files[2])}
-        {item("settings-2", "Remotes", () => ask({ mode: "remote" }))}
+        {item("settings-2", t("sidebar.remotesHeading"), () => ask({ mode: "remote" }))}
         <section className="repository-menu-info" aria-label={t("repository.information")}>
           <strong>{path.split("/").pop()}</strong>
           <p>{t("diff.workingDirectory")}</p>
@@ -154,13 +149,14 @@ export function Sync({
   const r = info?.remotes.find((v) => v.name === remote);
   const endpoint = mode === "push" ? r?.push : r?.url;
   const auth = useCredentials(endpoint || "");
+  const { t } = useI18n();
   const opTitle = {
-    merge: "Merge",
-    fetch: "Fetch",
-    pull: "Pull",
-    push: "Push",
-    remote: "Remotes",
-    branch: "Branches",
+    merge: t("merge.title"),
+    fetch: t("fetch.title"),
+    pull: t("pull.title"),
+    push: t("push.title"),
+    remote: t("sidebar.remotesHeading"),
+    branch: t("pipelines.refGroup.branches"),
   };
   function choose(i: Info, n: string) {
     select(n);
