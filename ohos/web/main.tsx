@@ -1126,7 +1126,7 @@ function App() {
                 克隆
               </button>
               <button disabled={locked || pending} onClick={() => browser(true)}>
-                GitHub
+                远程平台
               </button>
               <button disabled={locked || pending} onClick={() => start("init")}>
                 <Icon name="plus" size={14} />

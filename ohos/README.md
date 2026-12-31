@@ -1,6 +1,6 @@
 # Gitilla 鸿蒙版
 
-从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120019）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
+从 Gitilla 0.12.0（b05b3ce）移植的鸿蒙 PC 本机试用版（构建 120020）。目标为 HarmonyOS 7、API 26、arm64 电脑。保留上游 React 提交图和 Rust 仓库逻辑，使用 ArkTS、ArkWeb 和 N-API 替代 Tauri 宿主。HAP 内置 Rust 工作进程及 Git 2.56.0，运行时无需另外开终端。开发设备上的验收使用调试签名。
 
 ## 构建 120016
 
@@ -17,6 +17,10 @@
 ## 构建 120019
 
 远程仓库详情可分页查看议题和 PR、评论、流水线任务及日志。登录后可查看 GitHub 账号通知，评论写入与重跑或取消均需确认。日志限制 4 MiB，重定向只允许受支持的 HTTPS 存储地址且不转发令牌。
+
+## 构建 120020
+
+远程平台可切换 GitHub、GitLab 和 Forgejo。支持 HTTPS 域名根路径部署，凭据按平台和主机分别保存。GitLab 支持嵌套命名空间。自托管服务的流水线接口取决于服务版本及权限。
 
 ## 使用
 

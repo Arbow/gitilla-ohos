@@ -42,3 +42,12 @@ await run('reply',{project,number:42,text:'test',account:'fixture'})
 assert.equal(calls.at(-1).method,'POST')
 assert.equal(calls.at(-1).extraData,'{"body":"test"}')
 console.log('PASS: review routes and authenticated comments')
+
+for(const provider of ['gitlab','forgejo']){
+ const cfg={provider,host:'forge.example.org',project:'team/repo',number:14,merge:true}
+ await run('comments',cfg)
+ assert.ok(calls.at(-1).url.includes(provider==='gitlab'?'/api/v4/projects/team%2Frepo/merge_requests/14/notes':'/api/v1/repos/team/repo/issues/14/comments'))
+ assert.ok((await run('repos',{...cfg,account:'fixture'})).error)
+ assert.ok((await run('login',{...cfg,host:'example.org/bad',token:'fixture-key'})).error)
+}
+console.log('PASS: GitLab and Forgejo routing and credential isolation')

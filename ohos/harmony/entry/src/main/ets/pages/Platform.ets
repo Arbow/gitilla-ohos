@@ -4,7 +4,7 @@ import { Credentials } from './Credentials';
 interface Options {
   provider?:string; host?:string; account?:string; token?:string;
   action?:string; query?:string; page?:number; project?:string;
-  number?:number; text?:string; comment?:number;
+  merge?:boolean;number?:number; text?:string; comment?:number;
 }
 interface Profile {login?:string;username?:string}
 interface Redirect {location?:string}
@@ -14,26 +14,59 @@ interface Headers { 'User-Agent':string; Accept:string; Authorization?:string; '
 // Only named operations, never an arbitrary target supplied by web content.
 export class Platform {
   static origin(o:Options):string {
-    if(o.provider==='github'){return 'https://github.com';}
+    if(o.provider==='gitlab'||o.provider==='forgejo'){
+      const h=o.host||'';
+      if(!/^[a-z0-9][-a-z0-9]*(\.[a-z0-9][-a-z0-9]*)*\.[a-z]{2,}(:[0-9]{1,5})?$/.test(h)||h.length>253){throw new Error('invalid host');}
+      return 'https://'+h;
+    }
+    if(o.provider==='github'&&o.host==='github.com'){return 'https://github.com';}
     throw new Error('unknown provider');
   }
   static async token(o:Options):Promise<string>{
     if(!o.account){return '';}
-    const secret=await Credentials.read(Platform.origin(o),o.account,false,'platform-v1');
+    const secret=await Credentials.read(Platform.origin(o),o.account,false,'platform-v1'+(o.provider==='github'?'':'-'+o.provider));
     if(!secret){throw new Error('missing credentials');}
     return secret;
   }
+  static lab(o:Options,base:string,limit:string,q:string):Route {
+    const a=o.action;
+    if(a==='repos'){return {url:base+'/projects?'+limit+'&order_by=last_activity_at&'+(q?'search='+q:o.account?'membership=true':'visibility=public')};}
+    const repo=base+'/projects/'+encodeURIComponent(o.project||'');
+    const id=o.number||0;
+    if(a==='issues'||a==='pulls'){return {url:repo+(a==='issues'?'/issues':'/merge_requests')+'?state='+(o.query==='closed'?'closed':'opened')+'&'+limit};}
+    if(a==='runs'){return {url:repo+'/pipelines?'+limit};}
+    if(!Number.isSafeInteger(id)||id<1){throw new Error('bad id');}
+    const pipe=repo+'/pipelines/'+id;
+    if(a==='jobs'){return {url:pipe+'/jobs?'+limit};}
+    if(a==='log'){return {url:repo+'/jobs/'+id+'/trace',plain:true};}
+    const notes=repo+(o.merge?'/merge_requests/':'/issues/')+id+'/notes';
+    if(a==='comments'){return {url:notes+'?sort=asc&'+limit};}
+    if(!o.account){throw new Error('login required');}
+    if(a==='rerun'||a==='cancel'){return {url:pipe+(a==='cancel'?'/cancel':'/retry'),method:http.RequestMethod.POST};}
+    const message=JSON.stringify({body:(o.text||'').trim()});
+    if(a==='reply'&&o.text?.trim()){return {url:notes,method:http.RequestMethod.POST,body:message};}
+    if(o.comment&&Number.isSafeInteger(o.comment)&&o.comment>0){
+      const target=notes+'/'+o.comment;
+      if(a==='edit'&&o.text?.trim()){return {url:target,method:http.RequestMethod.PUT,body:message};}
+      if(a==='delete'){return {url:target,method:http.RequestMethod.DELETE};}
+    }
+    throw new Error('unsupported operation');
+  }
   static route(o:Options):Route {
-    const base='https://api.github.com';
+    const forge=o.provider==='forgejo';
+    const base=o.provider==='github'?'https://api.github.com':Platform.origin(o)+(forge?'/api/v1':'/api/v4');
     const page=Math.max(1,Math.min(1000,Math.floor(o.page||1)));
-    const limit='per_page=30&page='+page;
+    const limit=(forge?'limit=30&page=':'per_page=30&page=')+page;
     const q=encodeURIComponent((o.query||'').trim());
     if(o.action==='login'){return {url:base+'/user'};}
+    if(o.action!=='repos'&&o.action!=='notifications'&&!/^[-A-Za-z0-9_.]+(\/[-A-Za-z0-9_.]+)+$/.test(o.project||'')){throw new Error('project required');}
+    if(o.provider==='gitlab'){return Platform.lab(o,base,limit,q);}
     if(o.action==='repos'){
+      if(forge){return {url:base+(q||!o.account?'/repos/search?q='+q+'&':'/user/repos?')+limit};}
       if(q){return {url:base+'/search/repositories?q='+q+'&'+limit};}
       return {url:base+(o.account?'/user/repos?sort=updated&':'/repositories?')+limit};
     }
-    if(o.action==='notifications'&&o.account){return {url:base+'/notifications?'+limit};}
+    if(o.action==='notifications'&&o.provider==='github'&&o.account){return {url:base+'/notifications?'+limit};}
     const project=o.project||'';
     if(!/^[-A-Za-z0-9_.]+(\/[-A-Za-z0-9_.]+)+$/.test(project)||/(^|\/)\.{1,2}(\/|$)/.test(project)){throw new Error('bad project');}
     const repo=base+'/repos/'+project;
@@ -62,7 +95,7 @@ export class Platform {
   static async request(route:Route,token:string):Promise<string>{
     const client=http.createHttp();
     const header:Headers={'User-Agent':'Gitilla-Harmony','Accept':'application/json','Content-Type':'application/json'};
-    if(token){header.Authorization='Bearer '+token;}
+    if(token){header.Authorization=(route.url.indexOf('/api/v1/')>0?'token ':'Bearer ')+token;}
     try{
       const response=await client.request(route.url,{method:route.method||http.RequestMethod.GET,header:header,
         maxRedirects:0,usingCache:false,maxLimit:4194304,connectTimeout:10000,readTimeout:25000,
@@ -84,7 +117,7 @@ export class Platform {
       const o=JSON.parse(raw) as Options;
       const origin=Platform.origin(o);
       if(o.action==='logout'&&o.account){
-        await Credentials.forget(origin,o.account,'platform-v1');
+        await Credentials.forget(origin,o.account,'platform-v1'+(o.provider==='github'?'':'-'+o.provider));
         return '{"data":true}';
       }
       const login=o.action==='login';
@@ -95,7 +128,7 @@ export class Platform {
         const profile=JSON.parse(result) as Profile;
         const name=profile.login||profile.username;
         if(!name){throw new Error('invalid user');}
-        await Credentials.save(origin,name,token,'platform-v1');
+        await Credentials.save(origin,name,token,'platform-v1'+(o.provider==='github'?'':'-'+o.provider));
         return JSON.stringify({data:name});
       }
       return '{"data":'+result+'}';

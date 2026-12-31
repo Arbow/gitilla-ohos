@@ -74,7 +74,8 @@ export function Review({ project, back }: { project: Project; back: () => void }
     const args = {
       project: name,
       page: n,
-      number: item ? number(item) : 0,
+      number: item ? (action === "runs" ? item.id : number(item)) : 0,
+      merge: action === "pulls",
       query: done ? "closed" : "open",
     };
     try {
