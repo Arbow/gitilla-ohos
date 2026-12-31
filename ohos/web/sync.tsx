@@ -51,7 +51,7 @@ export function Actions({
     return (
       <button
         className="action-trigger"
-        title={!fn ? "鸿蒙版暂不可用" : undefined}
+        title={!fn ? t("settings.unavailableOnOHOS") : undefined}
         disabled={disabled || !fn}
         onClick={() => {
           menu.current!.open = false;

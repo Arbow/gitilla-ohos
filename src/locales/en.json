@@ -2232,6 +2232,7 @@
   "settings.theme.label": "Theme",
   "settings.theme.lightThemes": "Light",
   "settings.theme.search": "Search themes…",
+  "settings.unavailableOnOHOS": "Unavailable on OHOS",
   "settings.title": "Settings",
   "settings.updates.description": "Check GitHub Releases for newer versions of Gitilla, download updates in the background and restart when ready.",
   "settings.updates.interval": "Automatic update checks",

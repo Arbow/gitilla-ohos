@@ -908,6 +908,7 @@ function Repo({
 }
 
 function App() {
+  const { t } = useI18n();
   const [flow, automation] = useState(false);
   const [panel, showPanel] = useState<"groups" | "trees" | "spaces">();
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -1127,8 +1128,8 @@ function App() {
             <div className="grow" />
             <button
               className="theme-toggle"
-              title="设置 (Ctrl+,)"
-              aria-label="设置"
+              title={t("settings.title") + " (Ctrl+,)"}
+              aria-label={t("settings.title")}
               disabled={locked}
               onClick={() => settings.open("general")}
             >

@@ -524,6 +524,10 @@
   padding-block: 0;
   line-height: normal;
 }
+.settings-segments button[lang] {
+  white-space: nowrap;
+  min-width: max-content;
+}
 .git-account-settings + .identity-option {
   margin-top: 16px;
 }

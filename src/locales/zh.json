@@ -2232,6 +2232,7 @@
   "settings.theme.label": "主题",
   "settings.theme.lightThemes": "浅色",
   "settings.theme.search": "搜索主题…",
+  "settings.unavailableOnOHOS": "鸿蒙版暂不可用",
   "settings.title": "设置",
   "settings.updates.description": "检查新版本并在后台下载更新。",
   "settings.updates.interval": "自动检查更新",

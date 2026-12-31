@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../../src/i18n";
 import { readGitAccounts, type GitAccount, type RepositoryGitAccount } from "../../src/gitAccounts";
 import ThemeSettings, { type SettingsSection } from "../../src/ThemeSettings";
 import GitAccountSelector from "../../src/GitAccountSelector";
@@ -64,6 +65,7 @@ function DesktopOptions() {
   );
 }
 export function useSettings(path: string, locked: boolean) {
+  const { t } = useI18n();
   const [accounts, setAccounts] = useState(accountsFromStorage);
   const [selected, setSelected] = useState<SettingsSection>();
   const [local, setLocal] = useState<Record<string, { name: string; email: string }>>({});
@@ -200,7 +202,7 @@ export function useSettings(path: string, locked: boolean) {
             "credentials",
             "gitlab",
           ].includes(id),
-        unavailable: "鸿蒙版暂不可用",
+        unavailable: t("settings.unavailableOnOHOS"),
         accountsFooter: (
           <div className="identity-option">
             {accounts.length > 0 && (

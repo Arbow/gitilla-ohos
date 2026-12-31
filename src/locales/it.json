@@ -2232,6 +2232,7 @@
   "settings.theme.label": "Tema",
   "settings.theme.lightThemes": "Chiari",
   "settings.theme.search": "Cerca un tema…",
+  "settings.unavailableOnOHOS": "Non disponibile su OHOS",
   "settings.title": "Impostazioni",
   "settings.updates.description": "Controlla nuove versioni di Gitilla su GitHub Releases, scarica gli aggiornamenti in background e riavvia quando sei pronto.",
   "settings.updates.interval": "Controllo automatico",

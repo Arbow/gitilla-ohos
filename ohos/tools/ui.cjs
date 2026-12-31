@@ -157,8 +157,18 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     w.document.querySelectorAll('.theme-settings [role="tab"]').length,
     9,
   );
-  (await wait(".theme-settings button[lang=zh]")).click();
-  await pause();
+  for (const [lang, label] of [
+    ["en", "Unavailable on OHOS"],
+    ["it", "Non disponibile su OHOS"],
+    ["zh", "鸿蒙版暂不可用"],
+  ]) {
+    (await wait(`.theme-settings button[lang=${lang}]`)).click();
+    await pause();
+    const notices = w.document.querySelectorAll(".theme-settings .setting-control > small");
+    assert(notices.length > 0);
+    for (const notice of notices) assert.equal(notice.textContent, label);
+  }
+  console.log("PASS: OHOS availability notices follow settings language");
   assert.equal(w.document.documentElement.lang, "zh");
   assert.equal(w.localStorage.getItem("gitilla.language"), "zh");
   assert.match(w.document.querySelector(".repo-metadata").textContent, /抓取.*合并.*分支.*标签.*贮藏/);
