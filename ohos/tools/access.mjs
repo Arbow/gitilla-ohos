@@ -83,7 +83,7 @@ const Host = Function(
   share,
   {
     getPreferencesSync: () => ({
-      getSync: (k) => prefs.get(k) || "",
+      getSync: (k, fallback) => prefs.get(k) ?? fallback,
       putSync: (k, v) => prefs.set(k, v),
       flush: async () => {},
     }),

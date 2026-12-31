@@ -266,7 +266,7 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   if (!boxes[1].checked) boxes[1].click();
   await pause();
   for (let i = 0; i < 2; i++) {
-    (await wait(".collection footer:last-child button")).click();
+    (await wait(".collection footer:last-child button:nth-child(2)")).click();
     await pause();
   }
   for (

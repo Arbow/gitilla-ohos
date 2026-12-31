@@ -28,10 +28,10 @@ export function useCredentials(url: string) {
     set(false);
     save(false);
     warn("");
-    if (!url.startsWith("https://")) return;
+    if (!ssh && !url.startsWith("https://")) return;
     let active = true;
     const timer = setTimeout(() => {
-      invoke<boolean>("credential_status", { url, username })
+      invoke<boolean>(ssh ? "key_status" : "credential_status", { url, username })
         .then((v) => {
           if (active) set(v);
         })
@@ -46,7 +46,7 @@ export function useCredentials(url: string) {
   }, [url, username]);
   const forget = async () => {
     try {
-      await invoke("credential_forget", { url, username });
+      await invoke(ssh ? "forget_key" : "credential_forget", { url, username });
       set(false);
       warn("");
     } catch {
@@ -66,7 +66,17 @@ export function useCredentials(url: string) {
           placeholder="SHA256:…"
         />
       </label>
-      <small>首次留空可获取指纹。请通过可信渠道核对后填写，再次执行时选择私钥。仅保存服务器指纹。</small>
+      <small>首次留空可获取指纹。请通过可信渠道核对后填写，再次执行时选择私钥。</small>
+      {saved ? (
+        <button type="button" onClick={forget}>
+          忘记此地址的私钥授权和口令
+        </button>
+      ) : (
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => save(e.target.checked)} />
+          成功后记住私钥授权，口令存入系统凭据
+        </label>
+      )}
       <label>
         私钥口令（可选）
         <input key={url} type="password" autoComplete="new-password" ref={token} />
@@ -109,7 +119,7 @@ export function useCredentials(url: string) {
         if (fingerprint) localStorage.setItem(pinName, fingerprint);
         else localStorage.removeItem(pinName);
       } catch {}
-      return { token: value, fingerprint };
+      return { token: value, fingerprint, reuseKey: saved, saveKey: remember };
     }
     return {
       token: value,

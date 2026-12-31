@@ -6,12 +6,13 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Credentials } from './Credentials';
 import entry from 'libentry.so';
 
-interface Workspace { paths: string[]; saved: boolean; parent: string }
+interface Workspace { recent: string[]; paths: string[]; saved: boolean; parent: string }
 interface Action {
   id?: number; cols?: number; rows?: number; data?: string;
   op: string; path?: string; username?: string; url?: string; token?: string;
   workspaceRoot?: string;
   journal?: string; action?: string;
+  saveKey?:boolean; reuseKey?:boolean;
   sshKey?: string; fingerprint?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
 }
@@ -44,14 +45,21 @@ class Host {
       defaultFilePathUri: uri, authMode: true });
     return selected[0] || '';
   }
-  private async choose(op: string): Promise<string> {
+  private recent(): string[] {
+    return (this.prefs.getSync('recent', []) as string[]);
+  }
+  private async choose(op: string, requested:string): Promise<string> {
     if (this.choosing || this.pending > 1) { return '{"error":"请等待当前操作结束"}'; }
     this.choosing = true;
     try {
-      const last = this.prefs.getSync('uri', '') as string;
+      let last = this.prefs.getSync('uri', '') as string;
       let uri = last;
+      if (op === 'switch_space') {
+        uri = this.recent().find((v:string)=>new fileUri.FileUri(v).path===requested) || '';
+        last=uri; if (!uri) { return '{"error":"工作区已移除，请重新选择"}'; }
+      }
       let saved = false;
-      if (op === 'boot' && uri && this.prefs.getSync('access', 0) === this.access) {
+      if ((op === 'boot'||op === 'switch_space') && uri && this.prefs.getSync('access', 0) === this.access) {
         try {
           await fileShare.activatePermission([{ uri: uri, operationMode: this.access }]);
           this.folder(uri);
@@ -92,10 +100,14 @@ class Host {
           this.prefs.putSync('access', this.access);
           await this.prefs.flush();
           saved = true;
-          if (last && last !== uri) {
-            await fileShare.revokePermission([{ uri: last, operationMode: this.access }]);
-          }
+
         } catch {}
+      }
+      if (saved) {
+        const list = [uri,...this.recent().filter((v:string)=>v!==uri)];
+        this.prefs.putSync('recent',list);
+        this.prefs.putSync('uri',uri);
+        await this.prefs.flush();
       }
       // Close any live shells that are leaving the authorized workspace.
       if (this.repositories.some((previous: string) => paths.indexOf(previous) === -1)) {
@@ -105,7 +117,7 @@ class Host {
         if (!paths.includes(previous)) { this.journals.delete(previous); }
       }
       this.repositories = paths.sort();
-      const workspace: Workspace = { paths: this.repositories, saved: saved, parent: this.parent };
+      const workspace: Workspace = { recent:this.recent().map((v:string)=>new fileUri.FileUri(v).path),paths: this.repositories, saved: saved, parent: this.parent };
       return JSON.stringify({ data: workspace });
     } finally { this.choosing = false; }
   }
@@ -115,7 +127,15 @@ class Host {
     action.journal = undefined;
     action.workspaceRoot = this.parent;
     const path = action.path || '';
-    if (['boot','choose'].indexOf(action.op) !== -1) { return await this.choose(action.op); }
+    if (['boot','choose','switch_space'].includes(action.op)) { return await this.choose(action.op,path); }
+    if (action.op==='forget_space') {
+      const uri=this.recent().find((v:string)=>new fileUri.FileUri(v).path===path);
+      if (!uri || uri===this.prefs.getSync('uri','')) { return '{"error":"请先切换到另一个工作区"}'; }
+      await fileShare.revokePermission([{uri:uri,operationMode:this.access}]);
+      this.prefs.putSync('recent',this.recent().filter((v:string)=>v!==uri));
+      await this.prefs.flush();
+      return '{"data":true}';
+    }
     if (this.choosing && action.op !== 'terminal_read' && action.op !== 'terminal_close') { return '{"error":"正在选择工作区"}'; }
     if (action.op === 'clone_progress' || action.op === 'clone_cancel') {
       if (!this.job) { return '{"data":0}'; }
@@ -128,6 +148,22 @@ class Host {
       catch { return '{"data":0}'; }
     }
     const url = action.url || '';
+    const keyRef = 'key:'+url;
+    const secretRef = 'https://ssh.invalid/'+encodeURIComponent(url);
+    if (action.op==='key_status'||action.op==='forget_key') {
+      const uri=this.prefs.getSync(keyRef,'') as string;
+      if (action.op==='key_status') {return JSON.stringify({data:!!uri});}
+      if(uri) {
+        await Credentials.forget(secretRef,'ssh');
+        const shared=this.prefs.getAllSync();
+        if(!Object.keys(shared).some((k:string)=>k.startsWith('key:')&&k!==keyRef&&this.prefs.getSync(k,'')===uri)){
+          await fileShare.revokePermission([{uri:uri,operationMode:fileShare.OperationMode.READ_MODE}]);
+        }
+        this.prefs.deleteSync(keyRef);
+        await this.prefs.flush();
+      }
+      return '{"data":true}';
+    }
     const user = action.username || '';
     if (action.op === 'credential_status' || action.op === 'credential_forget') {
       try {
@@ -167,14 +203,25 @@ class Host {
     if (record && this.recording.has(path)) { return '{"error":"请等待上一个操作结束"}'; }
     if (record) { this.recording.add(path); }
     if (state || record) { action.journal = this.journals.get(path) || ''; }
+    let selectedKey = '';
     const save = sync && !ssh && !!action.token && !!action.saveToken;
     try {
       if (ssh && action.fingerprint) {
         try {
-          const dialog = new picker.DocumentViewPicker(this.context);
-          const files = await dialog.select({ maxSelectNumber: 1, selectMode: picker.DocumentSelectMode.FILE });
-          if (!files[0]) { return '{"error":"已取消选择 SSH 私钥"}'; }
-          const keyFile = new fileUri.FileUri(files[0]).path;
+          if(action.reuseKey) {
+            selectedKey=this.prefs.getSync(keyRef,'') as string;
+            if(selectedKey){
+              await fileShare.activatePermission([{uri:selectedKey,operationMode:fileShare.OperationMode.READ_MODE}]);
+              if(!action.token) { action.token=(await Credentials.read(secretRef,'ssh',false)).slice(1); }
+            }
+          }
+          if(!selectedKey){
+            const dialog = new picker.DocumentViewPicker(this.context);
+            const files = await dialog.select({ maxSelectNumber: 1, selectMode: picker.DocumentSelectMode.FILE });
+            if (!files[0]) { return '{"error":"已取消选择 SSH 私钥"}'; }
+            selectedKey=files[0];
+          }
+          const keyFile = new fileUri.FileUri(selectedKey).path;
           const stat = fs.lstatSync(keyFile);
           if (!stat.isFile() || stat.size > 65536) { return '{"error":"请选择小于 64 KiB 的私钥文件"}'; }
           action.sshKey = fs.readTextSync(keyFile, { length: 65536 });
@@ -209,7 +256,8 @@ class Host {
         if (action.op === 'tree_add') { this.repositories.push(target); }
         return raw;
       }
-      if (!create && !save) { return raw; }
+      const persistKey = ssh && action.saveKey && !!selectedKey;
+      if (!create && !save && !persistKey) { return raw; }
       const result = JSON.parse(raw) as Reply;
       if (result.error) { return raw; }
       if (create) {
@@ -218,6 +266,14 @@ class Host {
         this.repositories.push(root);
         this.repositories.sort();
         result.data = root;
+      }
+      if (persistKey) {
+        try {
+          await fileShare.persistPermission([{uri:selectedKey,operationMode:fileShare.OperationMode.READ_MODE}]);
+          await Credentials.save(secretRef,'ssh','!'+(action.token||''));
+          this.prefs.putSync(keyRef,selectedKey);
+          await this.prefs.flush();
+        } catch {result.warning='操作成功，系统未能保存私钥授权或口令。';}
       }
       if (save) {
         try { await Credentials.save(url,user,action.token || ''); }

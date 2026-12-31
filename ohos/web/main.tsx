@@ -2,7 +2,7 @@ import RewordDialog from "../../src/RewordDialog";
 import SquashDialog from "../../src/SquashDialog";
 import FileEditor, { FileDialog, type FileRequest, type FileDraft } from "../../src/FileEditor";
 import useUndo from "../../src/UndoControls";
-import { Collection } from "./collection";
+import { Collection, syncOne, Finder, Spaces } from "./collection";
 import CommandPalette, { type Command, paletteEvent } from "../../src/CommandPalette";
 import RepositoryTabs, { type TabStatus } from "../../src/RepositoryTabs";
 import TerminalPanel from "../../src/TerminalPanel";
@@ -34,7 +34,7 @@ import "./port.css";
 type FileRow = { path: string; status: string };
 type Changes = { staged: FileRow[]; unstaged: FileRow[]; conflicts: FileRow[] };
 type Details = { files: FileRow[]; subject: string; message: string; author: string; timestamp: number };
-type Workspace = { parent?: string; paths: string[]; saved: boolean };
+type Workspace = { recent?: string[]; parent?: string; paths: string[]; saved: boolean };
 const basename = (path: string) => path.split("/").pop();
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -75,6 +75,8 @@ function Repo({
 
   const [operation, manage] = useState<Operation>();
   const [amend, setAmend] = useState("");
+  const [finder, find] = useState(false);
+  const [auto, setAuto] = useState(() => load("fetch:" + path) === "yes");
   const [reword, rewrite] = useState<string>(),
     [squash, combine] = useState<string[]>();
   const [edit, openEditor] = useState<FileRequest>();
@@ -158,6 +160,31 @@ function Repo({
     window.addEventListener("gitilla-refresh", receive);
     return () => window.removeEventListener("gitilla-refresh", receive);
   }, [path]);
+  useEffect(() => {
+    if (!active || busy) return;
+    const focus = () => {
+      if (!document.querySelector("dialog[open]")) refresh();
+    };
+    const shortcut = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyO" && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        find(true);
+      }
+    };
+    window.addEventListener("focus", focus);
+    window.addEventListener("keydown", shortcut);
+    const timer = auto
+      ? setInterval(() => {
+          if (!document.hidden && !document.querySelector("dialog[open]"))
+            syncOne(path, false, true).catch((e) => setError(String(e)));
+        }, 300000)
+      : 0;
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("keydown", shortcut);
+    };
+  }, [path, active, busy, auto]);
   const changeSelection = (next: string) => {
     if (next === id) return;
     select(next);
@@ -423,6 +450,7 @@ function Repo({
       { id: "terminal", label: "Terminal · 终端", run: () => show("terminal") },
       { id: "activity", label: "Activity · 活动日志", run: () => show("activity") },
       ...terminalCommands.current,
+      { id: "find-file", label: "Find file · 查找文件", run: () => find(true) },
       ...fileTools,
       ...undo.commands,
       ...sources.map((x) => ({
@@ -478,6 +506,12 @@ function Repo({
         {undo.toolbar}
         {active && settings.selector}
         <Actions
+          find={() => find(true)}
+          auto={auto}
+          schedule={() => {
+            remember("fetch:" + path, auto ? "no" : "yes");
+            setAuto(!auto);
+          }}
           files={fileTools.map((t) => t.run)}
           tools={show}
           merge={mergeDisabled ? undefined : () => merge(null)}
@@ -490,6 +524,13 @@ function Repo({
           id={id}
         />
       </div>
+      {finder && (
+        <Finder
+          path={path}
+          close={() => find(false)}
+          edit={(p) => openEditor({ path: p, action: "edit" })}
+        />
+      )}
       {undo.dialog}
       {reword && (
         <RewordDialog
@@ -818,7 +859,7 @@ function Repo({
 }
 
 function App() {
-  const [panel, showPanel] = useState<"groups" | "trees">();
+  const [panel, showPanel] = useState<"groups" | "trees" | "spaces">();
   const [workspace, setWorkspace] = useState<Workspace>();
   const [path, selectPath] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
@@ -900,11 +941,11 @@ function App() {
     if (op === "boot") return chooseWorkspace(op);
     guard(paths, "当前工作区", () => void chooseWorkspace(op));
   }
-  async function chooseWorkspace(op: string) {
+  async function chooseWorkspace(op: string, requested = "") {
     setPending(true);
     setError("");
     try {
-      const selection = await invoke<Workspace | null>(op);
+      const selection = await invoke<Workspace | null>(op, { path: requested });
       if (!selection) return;
       setWorkspace(selection);
       setFilter("");
@@ -935,7 +976,14 @@ function App() {
   return (
     <>
       {settings.dialog}
-      {panel && workspace && (
+      {panel === "spaces" && workspace && (
+        <Spaces
+          items={workspace.recent || []}
+          close={() => showPanel(undefined)}
+          removed={(v) => setWorkspace({ ...workspace, recent: workspace.recent?.filter((x) => x !== v) })}
+        />
+      )}
+      {panel && panel !== "spaces" && workspace && (
         <Collection
           all={workspace.paths}
           tabs={paths}
@@ -1010,6 +1058,29 @@ function App() {
               <Icon name="settings-2" size={18} />
             </button>
           </div>
+          {workspace?.recent && workspace.recent.length > 1 && (
+            <div className="create-actions">
+              <select
+                style={{ minWidth: 0, width: "100%" }}
+                aria-label="切换已授权工作区"
+                disabled={pending || locked}
+                value={workspace.recent[0]}
+                onChange={(e) => {
+                  const dest = e.target.value;
+                  guard(paths, "当前工作区", () => void chooseWorkspace("switch_space", dest));
+                }}
+              >
+                {workspace.recent.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+              <button title="管理工作区授权" onClick={() => showPanel("spaces")}>
+                管理
+              </button>
+            </div>
+          )}
           {workspace && (
             <div className="repo-filter">
               <Icon name="search" size={14} />

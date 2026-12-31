@@ -10,6 +10,9 @@ export type Prompt = { mode: Mode; name?: string; id?: string };
 type Remote = { name: string; url: string | null; push: string | null; separate: boolean };
 type Info = { branch: string; branches: string[]; upstream: string; counts: string[]; remotes: Remote[] };
 export function Actions({
+  find,
+  auto,
+  schedule,
   files,
   disabled,
   path,
@@ -21,6 +24,9 @@ export function Actions({
   manage,
   browse,
 }: {
+  find: () => void;
+  auto: boolean;
+  schedule: () => void;
   files: (() => void)[];
   disabled: boolean;
   path: string;
@@ -73,6 +79,8 @@ export function Actions({
         {item("git-branch", t("branch.create"), () => ask({ mode: "branch", id }))}
         {item("folder-git-2", t("repository.openTitle"), browse)}
         {item("refresh-cw", "Fetch", () => ask({ mode: "fetch" }))}
+        {item("refresh-cw", auto ? "关闭定时抓取" : "每 5 分钟抓取 · HTTPS", schedule)}
+        {item("search", "查找文件 · Ctrl+Shift+O", find)}
         {item("git-merge", "Merge", merge)}
         {item("git-branch", "Branches", () => manage("branches"))}
         {item("tag", "Tags", () => manage("tags"))}

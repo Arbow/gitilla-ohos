@@ -187,6 +187,12 @@ fn run(path: &Path, writable: bool, r: Request) -> Result<Value, String> {
         "stash_remove_file" if writable && !r.id.is_empty() => {
             Ok(json!(stash::remove_stash_file(path, &r.id, &r.file)?))
         }
+        "find_file"=>{
+          let out=repository::git(path,&["ls-files","-z","--cached","--others","--exclude-standard"])?;
+          if !out.status.success(){return Err("无法列出仓库文件".into())}
+          let q=r.query.to_lowercase();
+          Ok(json!(out.stdout.split(|b|*b==0).filter_map(|b|std::str::from_utf8(b).ok()).filter(|s|!s.is_empty()&&s.to_lowercase().contains(&q)).take(200).collect::<Vec<_>>()))
+        }
         "tree_check" => Ok(json!(true)),
         "tree_list" => linked::manage(path, &r),
         "tree_add" | "tree_remove" | "tree_lock" | "tree_unlock" if writable => {

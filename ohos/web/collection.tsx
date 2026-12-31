@@ -19,7 +19,7 @@ type Info = {
 };
 const leaf = (path: string) => path.split("/").pop() || "";
 const error = (e: unknown) => (e instanceof Error ? e.message : String(e));
-async function syncOne(path: string, pull: boolean) {
+export async function syncOne(path: string, pull: boolean, background = false) {
   const info = await invoke<Info>("sync_info", { path });
   const matches = info.remotes.filter((r) => info.upstream.startsWith(r.name + "/"));
   const remote =
@@ -33,6 +33,7 @@ async function syncOne(path: string, pull: boolean) {
   const url = remote.url;
   const username = load("httpsUser");
   const https = url.startsWith("https://");
+  if (background && !https) throw Error("定时抓取仅支持 HTTPS");
   const useSaved =
     https && (await invoke<boolean>("credential_status", { url, username }).catch(() => false));
   const host = url
@@ -51,6 +52,7 @@ async function syncOne(path: string, pull: boolean) {
     useSaved,
     proxy: load("proxy"),
     fingerprint,
+    reuseKey: true,
   });
   window.dispatchEvent(new CustomEvent("gitilla-refresh", { detail: path }));
   return pull ? "已同步" : "已抓取";
@@ -107,6 +109,28 @@ export function Collection({ all, tabs, path, trees, close, open, update }: Prop
     choose((value?.paths || tabs).filter((x) => all.includes(x)));
     report({});
     warn("");
+  }
+  async function inspect() {
+    lock(true);
+    report({});
+    try {
+      for (const p of selected) {
+        try {
+          const v = await invoke<Info & { counts: string[] }>("sync_info", { path: p });
+          report((prev) => ({
+            ...prev,
+            [p]:
+              v.branch +
+              " · " +
+              (v.upstream ? v.upstream + " ↑" + (v.counts[0] || 0) + " ↓" + (v.counts[1] || 0) : "未跟踪"),
+          }));
+        } catch (e) {
+          report((prev) => ({ ...prev, [p]: error(e) }));
+        }
+      }
+    } finally {
+      lock(false);
+    }
   }
   async function batch(pull: boolean) {
     cancel.current = false;
@@ -296,6 +320,9 @@ export function Collection({ all, tabs, path, trees, close, open, update }: Prop
             </div>
             <p>依次使用各仓库的上游与已保存的 HTTPS 凭据。SSH 需逐个选择密钥。拉取仅允许快进，不推送。</p>
             <footer>
+              <button disabled={!selected.length} onClick={inspect}>
+                查看状态
+              </button>
               {["仅抓取", "快进拉取"].map((v, i) => (
                 <button
                   disabled={!selected.length}
@@ -319,6 +346,113 @@ export function Collection({ all, tabs, path, trees, close, open, update }: Prop
         </button>
       )}
       {warning && <p role="alert">{warning}</p>}
+    </dialog>
+  );
+}
+
+export function Finder({
+  path,
+  close,
+  edit,
+}: {
+  path: string;
+  close: () => void;
+  edit: (p: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null),
+    [q, set] = useState(""),
+    [items, list] = useState<string[]>([]),
+    [msg, warn] = useState("");
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  useEffect(() => {
+    let current = true;
+    list([]);
+    warn("");
+    const timeout = setTimeout(
+      () =>
+        invoke<string[]>("find_file", { path, query: q })
+          .then((v) => {
+            if (current) {
+              list(v);
+              warn(v.length ? "" : "没有匹配文件");
+            }
+          })
+          .catch((e) => current && warn(error(e))),
+      180,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+    };
+  }, [q, path]);
+  function pick(p: string) {
+    close();
+    edit(p);
+  }
+  return (
+    <dialog className="sync-dialog collection" ref={ref} onCancel={close}>
+      <header>
+        <strong>查找工作区文件</strong>
+        <button onClick={close}>关闭</button>
+      </header>
+      <input
+        autoFocus
+        placeholder="按路径搜索 · 最多 200 条"
+        value={q}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && items[0]) pick(items[0]);
+        }}
+      />
+      <p>{msg}</p>
+      <div className="collection-list">
+        {items.map((v, i) => (
+          <div key={i}>
+            <button onClick={() => pick(v)}>{v}</button>
+          </div>
+        ))}
+      </div>
+    </dialog>
+  );
+}
+export function Spaces({
+  items,
+  close,
+  removed,
+}: {
+  items: string[];
+  close: () => void;
+  removed: (p: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null),
+    [msg, warn] = useState("");
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog className="sync-dialog collection" ref={ref} onCancel={close}>
+      <header>
+        <strong>已授权的工作区</strong>
+        <button onClick={close}>关闭</button>
+      </header>
+      {items.map((p, i) => (
+        <footer key={p}>
+          <p>{p}</p>
+          <button
+            disabled={!i}
+            onClick={() =>
+              invoke("forget_space", { path: p })
+                .then(() => removed(p))
+                .catch((e) => warn(error(e)))
+            }
+          >
+            {i ? "撤销授权" : "当前"}
+          </button>
+        </footer>
+      ))}
+      <p>{msg}</p>
     </dialog>
   );
 }
