@@ -5,6 +5,7 @@ import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Credentials } from './Credentials';
 import { Platform } from './Platform';
+import { Tray } from './Tray';
 import entry from 'libentry.so';
 
 interface Workspace { recent: string[]; paths: string[]; saved: boolean; parent: string }
@@ -20,6 +21,8 @@ interface Action {
 }
 interface Reply { journal?: string; data?: string; error?: string; warning?: string }
 class Host {
+  onTray: (enabled:boolean)=>void = (enabled:boolean):void=>{};
+  trayEnabled():boolean {return this.prefs.getSync('tray',false)===true;}
   private context: common.UIAbilityContext;
   private prefs: preferences.Preferences;
   private journals: Map<string,string> = new Map();
@@ -125,6 +128,14 @@ class Host {
   }
   private async dispatch(body: string): Promise<string> {
     const action = JSON.parse(body) as Action;
+    if(action.op==='tray'){
+      if(action.action==='enable'||action.action==='disable'){
+        this.prefs.putSync('tray',action.action==='enable');
+        await this.prefs.flush();
+        this.onTray(this.trayEnabled());
+      }
+      return JSON.stringify({data:this.trayEnabled()});
+    }
     // Web content cannot supply or retrieve a serialized undo stack.
     if(action.op==='platform'){return await Platform.run(body);}
     action.journal = undefined;
@@ -325,7 +336,22 @@ class Host {
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: Host = new Host(getContext(this) as common.UIAbilityContext);
+  private tray?: Tray;
+  aboutToAppear(): void {
+    this.bridge.onTray=(enabled:boolean):void=>{
+      this.tray?.dispose();
+      this.tray=undefined;
+      if(enabled){
+        const ui=this.getUIContext();
+        this.tray=new Tray(ui.getHostContext() as common.UIAbilityContext,Math.round(ui.vp2px(24)));
+        this.tray.start();
+      }
+    };
+    this.bridge.onTray(this.bridge.trayEnabled());
+  }
   aboutToDisappear(): void {
+    this.tray?.dispose();
+    this.tray=undefined;
     entry.request('', 'terminal_shutdown 0 80 24', '', '').catch(() => {});
   }
   build() {

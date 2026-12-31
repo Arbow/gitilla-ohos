@@ -1,17 +1,18 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import it from "./locales/it.json";
+import zh from "./locales/zh.json";
 import en from "./locales/en.json";
 
-export type Language = "it" | "en";
+export type Language = "it" | "en" | "zh";
 type Parameters = Record<string, string | number>;
-export const catalogs: Record<Language, Record<string, string>> = { it, en };
+export const catalogs: Record<Language, Record<string, string>> = { it, en, zh: { ...en, ...zh } };
 export function resolveLanguage(saved: string | null, browser = "it"): Language {
-  if (saved === "it" || saved === "en") return saved;
+  if (saved === "zh" || saved === "it" || saved === "en") return saved;
   return browser.toLowerCase().split(/[-_]/)[0] === "en" ? "en" : "it";
 }
 // A key with {count} holds the general ("other") form; `<key>_one` and the other CLDR categories
 // override it when the language needs a different wording for that number.
-const pluralRules: Record<Language, Intl.PluralRules> = { it: new Intl.PluralRules("it-IT"), en: new Intl.PluralRules("en-US") };
+const pluralRules: Record<Language, Intl.PluralRules> = { zh: new Intl.PluralRules("zh-CN"), it: new Intl.PluralRules("it-IT"), en: new Intl.PluralRules("en-US") };
 function pluralForm(language: Language, key: string, count: Parameters[string] | undefined): string | undefined {
   const value = typeof count === "number" ? count : typeof count === "string" && count.trim() !== "" ? Number(count) : NaN;
   if (!Number.isFinite(value)) return undefined;
@@ -110,7 +111,7 @@ export function I18nProvider({ children, initialLanguage }: { children: ReactNod
     try { localStorage.setItem("gitilla.language", language); }
     catch { /* Switching language still works when storage is unavailable. */ }
   }, [language]);
-  const value = useMemo(() => ({ language, locale: language === "it" ? "it-IT" : "en-US", setLanguage, t: (key: string, parameters?: Parameters) => translate(language, key, parameters), message: (raw: string) => localizeMessage(language, raw) }), [language]);
+  const value = useMemo(() => ({ language, locale: language === "zh" ? "zh-CN" : language === "it" ? "it-IT" : "en-US", setLanguage, t: (key: string, parameters?: Parameters) => translate(language, key, parameters), message: (raw: string) => localizeMessage(language, raw) }), [language]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 export const useI18n = () => useContext(I18nContext);
@@ -118,6 +119,6 @@ export const useI18n = () => useContext(I18nContext);
 export function LanguageSelector() {
   const { language, setLanguage, t } = useI18n();
   return <select className="language-selector" aria-label={t("language.label")} title={t("language.label")} value={language} onChange={(event) => setLanguage(resolveLanguage(event.target.value))}>
-    <option value="it" lang="it">Italiano</option><option value="en" lang="en">English</option>
+    <option value="zh" lang="zh">简体中文</option><option value="it" lang="it">Italiano</option><option value="en" lang="en">English</option>
   </select>;
 }

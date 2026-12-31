@@ -38,7 +38,7 @@ export function Actions({
   manage: (mode: "branches" | "tags" | "stash") => void;
   browse: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(e: PointerEvent) {
@@ -59,7 +59,12 @@ export function Actions({
         }}
       >
         <Icon name={icon} />
-        <span className="control-label">{label}</span>
+        <span className="control-label">
+          {language === "zh" &&
+          ["Fetch", "Merge", "Branches", "Tags", "Stash", "Terminal", "Remotes"].includes(label)
+            ? t("platform." + label.toLowerCase())
+            : label}
+        </span>
       </button>
     );
   }

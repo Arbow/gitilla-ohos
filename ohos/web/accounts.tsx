@@ -31,6 +31,37 @@ function accountsFromStorage() {
     accounts.push({ id: "legacy", name, email, sshKeyPath: "" });
   return accounts;
 }
+function DesktopOptions() {
+  const [enabled, toggle] = useState(false),
+    [error, warn] = useState("");
+  useEffect(() => {
+    invoke<boolean>("tray")
+      .then(toggle)
+      .catch((e) => warn(String(e)));
+  }, []);
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={async (e) => {
+            const value = e.target.checked;
+            try {
+              warn("");
+              toggle(await invoke<boolean>("tray", { action: value ? "enable" : "disable" }));
+            } catch (e) {
+              warn(String(e));
+            }
+          }}
+        />
+        关闭窗口时隐藏到托盘
+      </label>
+      <p>默认关闭。启用后可点击图标恢复窗口，右键退出。托盘不可用时仍正常关闭。</p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
 export function useSettings(path: string, locked: boolean) {
   const [accounts, setAccounts] = useState(accountsFromStorage);
   const [selected, setSelected] = useState<SettingsSection>();
@@ -209,14 +240,23 @@ export function useSettings(path: string, locked: boolean) {
               <h3>SSH 密钥</h3>
               <p>
                 使用 SSH
-                地址时，首次将指纹留空可查看服务器指纹。核对并填写后，系统会提示选择私钥。私钥和口令仅本次使用。
+                地址时，首次将指纹留空可查看服务器指纹。核对并填写后，系统会提示选择私钥。可选择记住密钥授权与口令。
               </p>
             </div>
           ),
           gitlab: (
             <div className="identity-option">
               <h3>GitLab · GitHub · Forgejo</h3>
-              <p>可通过 HTTPS 或 SSH 同步仓库。流水线、议题和合并请求尚未接入。</p>
+              <p>按服务主机管理令牌。选择远程仓库后可浏览议题、合并请求和流水线。</p>
+              <button
+                className="settings-button"
+                onClick={() => {
+                  setSelected(undefined);
+                  window.dispatchEvent(new Event("gitilla-cloud"));
+                }}
+              >
+                管理远程平台
+              </button>
             </div>
           ),
           about: (
@@ -224,6 +264,7 @@ export function useSettings(path: string, locked: boolean) {
               <h3>Gitilla 鸿蒙版</h3>
               <p>Gitilla 0.12.0 · HarmonyOS · ARM64</p>
               <p>Git 2.56 · libgit2 1.9</p>
+              <DesktopOptions />
             </div>
           ),
         },

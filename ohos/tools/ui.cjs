@@ -16,18 +16,28 @@ w.ResizeObserver = class {
   disconnect() {}
   unobserve() {}
 };
-w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+w.matchMedia = () => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+});
 w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLElement.prototype.scrollTo = () => {};
 w.TextEncoder = TextEncoder;
 w.TextDecoder = TextDecoder;
 const results = new Map();
 let id = 1;
-const repo = fs.mkdtempSync(path.join(require("os").tmpdir(), "gitilla-check-"));
-const other = fs.mkdtempSync(path.join(require("os").tmpdir(), "gitilla-other-"));
+const repo = fs.mkdtempSync(
+  path.join(require("os").tmpdir(), "gitilla-check-"),
+);
+const other = fs.mkdtempSync(
+  path.join(require("os").tmpdir(), "gitilla-other-"),
+);
 cp.execFileSync("git", ["-C", other, "init", "-qb", "main"]);
+w.localStorage.setItem("gitilla.language", "en");
 w.localStorage.setItem("last", repo);
-const git = (...args) => cp.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+const git = (...args) =>
+  cp.execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 git("init", "-q", "-b", "main");
@@ -44,12 +54,38 @@ w.graphHost = {
   start(s) {
     const req = JSON.parse(s),
       k = id++;
+    if (req.op === "platform") {
+      const data =
+        req.action === "repos"
+          ? [{ full_name: "test/fixture" }]
+          : [
+              {
+                id: 1,
+                number: 1,
+                status: { name: "Custom" },
+                title: "Fixture",
+              },
+            ];
+      results.set(k, JSON.stringify({ data }));
+      return k;
+    }
     if (req.op === "boot") {
-      results.set(k, JSON.stringify({ data: { paths: [repo, other], saved: true } }));
+      results.set(
+        k,
+        JSON.stringify({
+          data: { parent: "/fixture", paths: [repo, other], saved: true },
+        }),
+      );
       return k;
     }
     if (
-      ["repository_undo_state", "repository_undo", "commit", "branch_create", "tag_create"].includes(req.op)
+      [
+        "repository_undo_state",
+        "repository_undo",
+        "commit",
+        "branch_create",
+        "tag_create",
+      ].includes(req.op)
     ) {
       req.journal = journals.get(req.path) || "";
     }
@@ -81,7 +117,10 @@ async function wait(q) {
   throw Error(q);
 }
 function type(input, value) {
-  Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value").set.call(input, value);
+  Object.getOwnPropertyDescriptor(
+    w.HTMLInputElement.prototype,
+    "value",
+  ).set.call(input, value);
   input.dispatchEvent(new w.Event("input", { bubbles: true }));
 }
 const pause = () => new Promise((r) => setTimeout(r, 130));
@@ -91,20 +130,24 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   (await wait(".git-dialog footer .primary")).click();
   const editor = await wait(".file-editor-input");
   assert.equal(editor.value, "test");
-  Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, "value").set.call(
-    editor,
-    "hello from editor",
-  );
+  Object.getOwnPropertyDescriptor(
+    w.HTMLTextAreaElement.prototype,
+    "value",
+  ).set.call(editor, "hello from editor");
   editor.dispatchEvent(new w.Event("input", { bubbles: true }));
   (await wait(".file-editor-footer .primary:not(:disabled)")).click();
-  for (let i = 0; i < 120 && w.document.querySelector(".file-editor"); i++) await pause();
+  for (let i = 0; i < 120 && w.document.querySelector(".file-editor"); i++)
+    await pause();
   assert.equal(fs.readFileSync(repo + "/hello", "utf8"), "hello from editor");
   console.log("PASS: original standalone editor save");
   assert(!w.document.querySelector('input[placeholder="邮箱"]'));
   assert(!w.document.body.textContent.includes("开启编辑"));
   (await wait(".theme-toggle")).click();
   await wait(".theme-settings[open] .settings-search input");
-  assert.equal(w.document.querySelectorAll('.theme-settings [role="tab"]').length, 9);
+  assert.equal(
+    w.document.querySelectorAll('.theme-settings [role="tab"]').length,
+    9,
+  );
   (await wait(".theme-settings header button")).click();
   await pause();
   (await wait(".git-account-selector summary")).click();
@@ -119,7 +162,9 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   (await wait(".theme-settings header button")).click();
   await pause();
   assert(
-    w.document.querySelector(".account-selector-identity").textContent.includes("test@example.invalid"),
+    w.document
+      .querySelector(".account-selector-identity")
+      .textContent.includes("test@example.invalid"),
   );
   (await wait(".file-row .file-name")).click();
   const hunk = await wait(".diff-panel .stage-hunk");
@@ -130,30 +175,42 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   console.log("PASS: original diff panel with hunk controls");
   (await wait(".file-row button:last-child")).click();
   type(await wait(".composer input"), "First");
-  for (let i = 0; i < 150 && w.document.querySelector(".composer .primary").disabled; i++) await pause();
+  for (
+    let i = 0;
+    i < 150 && w.document.querySelector(".composer .primary").disabled;
+    i++
+  )
+    await pause();
   assert.equal(w.document.querySelector(".composer .primary").disabled, false);
   w.document.querySelector(".composer .primary").click();
   await wait(".port-success");
-  assert.equal(git("log", "-1", "--format=%an <%ae>"), "Fixture <test@example.invalid>");
+  assert.equal(
+    git("log", "-1", "--format=%an <%ae>"),
+    "Fixture <test@example.invalid>",
+  );
   (await wait(".repo-metadata summary")).click();
   (await wait(".repo-metadata button:first-child")).click();
   await wait(".sync-dialog select");
   type(await wait(".sync-dialog input"), "topic");
   await pause();
   (await wait(".sync-dialog .primary")).click();
-  for (let i = 0; i < 150 && w.document.querySelector(".sync-dialog"); i++) await pause();
+  for (let i = 0; i < 150 && w.document.querySelector(".sync-dialog"); i++)
+    await pause();
   assert.equal(git("branch", "--show-current"), "topic");
   (await wait(".repo-metadata summary")).click();
-  const manage = Array.from(w.document.querySelectorAll(".repo-metadata button")).find(
-    (el) => el.textContent === "Remotes",
-  );
+  const manage = Array.from(
+    w.document.querySelectorAll(".repo-metadata button"),
+  ).find((el) => el.textContent === "Remotes");
   manage.click();
   const url = await wait('.sync-dialog input[placeholder^="https"]');
   type(url, "https://example.invalid/project.git");
   await pause();
   (await wait(".sync-dialog .primary")).click();
   for (let i = 0; i < 150 && !git("remote"); i++) await pause();
-  assert.equal(git("remote", "get-url", "origin"), "https://example.invalid/project.git");
+  assert.equal(
+    git("remote", "get-url", "origin"),
+    "https://example.invalid/project.git",
+  );
   await wait(".sync-dialog footer button:not(.primary)");
   (await wait(".sync-dialog header button")).click();
   await pause();
@@ -164,7 +221,11 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   type(await wait('.sync-dialog input[type="password"]'), "fixture-only");
   (await wait(".sync-dialog .primary")).click();
   await pause();
-  assert(w.document.querySelector(".sync-dialog .primary").textContent.includes("确认"));
+  assert(
+    w.document
+      .querySelector(".sync-dialog .primary")
+      .textContent.includes("确认"),
+  );
   assert(!JSON.stringify(w.localStorage).includes("fixture-only"));
   (await wait(".sync-dialog header button")).click();
   await pause();
@@ -176,7 +237,9 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     await wait(".management fieldset");
   }
   const more = (label) =>
-    Array.from(w.document.querySelectorAll(".repo-metadata button")).find((b) => b.textContent === label);
+    Array.from(w.document.querySelectorAll(".repo-metadata button")).find(
+      (b) => b.textContent === label,
+    );
   for (let i = 0; i < 120 && more("Merge")?.disabled; i++) await pause();
   (await wait(".repo-metadata summary")).click();
   more("Merge").click();
@@ -199,7 +262,8 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   type(await wait(".management input"), "ui-test");
   await pause();
   (await wait('[data-op="tag_create"]')).click();
-  for (let i = 0; i < 150 && w.document.querySelector(".management"); i++) await pause();
+  for (let i = 0; i < 150 && w.document.querySelector(".management"); i++)
+    await pause();
   assert.equal(git("tag", "-l"), "ui-test");
   (await wait(".undo-toolbar button:first-child:enabled")).click();
   await wait(".undo-redo:enabled");
@@ -214,7 +278,11 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   (await wait(".management header button")).click();
   await pause();
   (await wait(".composer .amend input")).click();
-  for (let i = 0; i < 150 && !w.document.querySelector(".composer .amend input").checked; i++)
+  for (
+    let i = 0;
+    i < 150 && !w.document.querySelector(".composer .amend input").checked;
+    i++
+  )
     await pause();
   assert.equal(w.document.querySelector(".composer input").value, "First");
   (await wait(".composer .amend input")).click();
@@ -229,22 +297,35 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   buttons[1].click();
   await pause();
   assert.equal(w.document.querySelectorAll(".repository-tab").length, 2);
-  assert.equal(w.document.querySelector(".project:not([hidden]) .composer input").value, "");
+  assert.equal(
+    w.document.querySelector(".project:not([hidden]) .composer input").value,
+    "",
+  );
   w.document.querySelector(".repository-tab").click();
   await pause();
-  assert.equal(w.document.querySelector(".project:not([hidden]) .composer input").value, "keep draft");
+  assert.equal(
+    w.document.querySelector(".project:not([hidden]) .composer input").value,
+    "keep draft",
+  );
   w.document.querySelectorAll(".close-repository-tab")[1].click();
   await pause();
   assert.equal(w.document.querySelectorAll(".repository-tab").length, 1);
-  (await wait(".create-actions button")).click();
+  Array.from(w.document.querySelectorAll(".create-actions button"))
+    .find((x) => x.textContent === "分组与同步")
+    .click();
   type(await wait('.collection input[aria-label="分组名称"]'), "Fixtures");
   await pause();
   (await wait(".collection footer button")).click();
   await wait(".collection select option:nth-child(2)");
   (await wait(".collection header button")).click();
   await pause();
-  (await wait(".create-actions button")).click();
-  assert.equal((await wait('.collection input[aria-label="分组名称"]')).value, "Fixtures");
+  Array.from(w.document.querySelectorAll(".create-actions button"))
+    .find((x) => x.textContent === "分组与同步")
+    .click();
+  assert.equal(
+    (await wait('.collection input[aria-label="分组名称"]')).value,
+    "Fixtures",
+  );
   (await wait(".collection header button")).click();
   process.env.GITILLA_TEST_FILES = "1";
   git("remote", "set-url", "origin", require("url").pathToFileURL(other).href);
@@ -260,7 +341,9 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
     "-qm",
     "server",
   ]);
-  (await wait(".create-actions button")).click();
+  Array.from(w.document.querySelectorAll(".create-actions button"))
+    .find((x) => x.textContent === "分组与同步")
+    .click();
   await wait(".collection-list input");
   const boxes = w.document.querySelectorAll(".collection-list input");
   if (!boxes[1].checked) boxes[1].click();
@@ -271,41 +354,88 @@ const pause = () => new Promise((r) => setTimeout(r, 130));
   }
   for (
     let n = 0;
-    n < 100 && !w.document.querySelector(".collection").textContent.includes("请指定远程地址");
+    n < 100 &&
+    !w.document
+      .querySelector(".collection")
+      .textContent.includes("请指定远程地址");
     n++
   )
     await pause();
-  assert(w.document.querySelector(".collection").textContent.includes("已抓取"));
-  assert(w.document.querySelector(".collection").textContent.includes("请指定远程地址"));
+  assert(
+    w.document.querySelector(".collection").textContent.includes("已抓取"),
+  );
+  assert(
+    w.document
+      .querySelector(".collection")
+      .textContent.includes("请指定远程地址"),
+  );
   assert(git("rev-parse", "refs/remotes/origin/main"));
   (await wait(".collection header button")).click();
-  await pause()
-  const choose=async label=>{
-    for(let n=0;n<140;n++){
-      const el=Array.from(w.document.querySelectorAll(".flow button")).find(x=>x.textContent===label&&!x.disabled)
-      if(el){el.click();await pause();return}
-      await pause()
+  await pause();
+  const choose = async (label) => {
+    for (let n = 0; n < 140; n++) {
+      const el = Array.from(w.document.querySelectorAll(".flow button")).find(
+        (x) => x.textContent === label && !x.disabled,
+      );
+      if (el) {
+        el.click();
+        await pause();
+        return;
+      }
+      await pause();
     }
-    throw Error(label+' '+w.document.querySelector(".flow")?.textContent)
-  }
-  ;(await wait('[aria-label="自动化"]:not(:disabled)')).click()
-  await wait(".flow")
-  await choose("移除")
-  const step=w.document.querySelector(".flow footer:nth-of-type(2) select")
-  step.value="tag_create";step.dispatchEvent(new w.Event("change",{bubbles:true}))
-  type(await wait('.flow [placeholder="标签名"]'),"qa-flow")
-  await pause()
-  await choose('保存同名流程')
-  await choose('预览执行')
-  assert(!git("tag","-l","qa-flow"))
-  await choose('确认执行')
-  for(let n=0;n<120&&!git("tag","-l","qa-flow");n++) await pause()
-  assert.equal(git("tag","-l","qa-flow"),"qa-flow")
-  await choose("关闭")
-  console.log("PASS: workflow preview, save and native tag execution")
-  console.log("PASS: group persistence and sequential batch fetch, per-repo failures");
-  console.log("PASS: command palette, independent tabs, draft preservation and close");
-  console.log("PASS: remote configuration, push confirmation and transient credential");
+    throw Error(label + " " + w.document.querySelector(".flow")?.textContent);
+  };
+  (await wait('[aria-label="自动化"]:not(:disabled)')).click();
+  await wait(".flow");
+  await choose("移除");
+  const step = w.document.querySelector(".flow footer:nth-of-type(2) select");
+  step.value = "tag_create";
+  step.dispatchEvent(new w.Event("change", { bubbles: true }));
+  type(await wait('.flow [placeholder="标签名"]'), "qa-flow");
+  await pause();
+  await choose("保存同名流程");
+  await choose("预览执行");
+  assert(!git("tag", "-l", "qa-flow"));
+  await choose("确认执行");
+  for (let n = 0; n < 120 && !git("tag", "-l", "qa-flow"); n++) await pause();
+  assert.equal(git("tag", "-l", "qa-flow"), "qa-flow");
+  await choose("关闭");
+  console.log("PASS: workflow preview, save and native tag execution");
+  const click = async (text) => {
+    for (let n = 0; n < 60; n++) {
+      const el = Array.from(w.document.querySelectorAll("button")).find(
+        (x) => x.textContent === text && !x.disabled,
+      );
+      if (el) {
+        el.click();
+        await pause();
+        return;
+      }
+      await pause();
+    }
+    throw Error(text);
+  };
+  await click("远程平台");
+  await click("加载仓库");
+  await click("详情");
+  await click("查看");
+  await click("返回列表");
+  await click("合并请求");
+  await click("流水线");
+  await click("返回仓库");
+  await click("关闭");
+  console.log("PASS: repository browser, issue detail, PRs and pipelines");
+
+  console.log(
+    "PASS: group persistence and sequential batch fetch, per-repo failures",
+  );
+  console.log(
+    "PASS: command palette, independent tabs, draft preservation and close",
+  );
+  console.log(
+    "PASS: remote configuration, push confirmation and transient credential",
+  );
   console.log(
     "PASS: original settings, account editor, selector, commit identity, repository menu and branch switch",
   );

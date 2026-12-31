@@ -65,7 +65,17 @@ async function dispatch<T>(op: string, args: object = {}): Promise<T> {
     if (part[0] === "!") break;
   }
   const value = JSON.parse(data);
-  if (value.error) throw new Error(localizeMessage("en", value.error));
+  if (value.error)
+    throw new Error(
+      localizeMessage(
+        document.documentElement.lang === "zh"
+          ? "zh"
+          : document.documentElement.lang === "it"
+            ? "it"
+            : "en",
+        value.error,
+      ),
+    );
   if (value.warning) window.dispatchEvent(new CustomEvent("credential-warning", { detail: value.warning }));
   return value.data;
 }

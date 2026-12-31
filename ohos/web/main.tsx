@@ -17,7 +17,7 @@ import { Manage, type Operation } from "./actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import HistoryGraph, { type History, type GitRef } from "../../src/HistoryGraph";
-import { I18nProvider } from "../../src/i18n";
+import { I18nProvider, useI18n } from "../../src/i18n";
 import { Icon } from "../../src/WorkspaceControls";
 import { useSettings, remember, load } from "./accounts";
 import { useGitPreferences } from "../../src/gitPreferences";
@@ -63,6 +63,7 @@ function Repo({
   const terminalCommands = useRef<Command[]>([]);
   const [tool, showTool] = useState<"terminal" | "activity">();
   const [view, setView] = useState<"terminal" | "activity">("terminal");
+  const { language } = useI18n();
   const [terminalDraft, prepare] = useState("");
   const [live, setLive] = useState(0);
   function show(which: "terminal" | "activity") {
@@ -499,11 +500,11 @@ function Repo({
 
         <button disabled={busy} onClick={() => ask({ mode: "pull" })}>
           <Icon name="arrow-down" />
-          Pull
+          {language === "zh" ? "拉取" : "Pull"}
         </button>
         <button disabled={busy} onClick={() => ask({ mode: "push" })}>
           <Icon name="arrow-up" />
-          Push
+          {language === "zh" ? "推送" : "Push"}
         </button>
         <div className="grow" />
         <button onClick={() => setSearch({ query: "", advanced: false, id: Date.now() })}>
@@ -960,6 +961,11 @@ function App() {
   const [pending, setPending] = useState(true);
 
   const settings = useSettings(path, locked);
+  useEffect(() => {
+    const show = () => browser(true);
+    window.addEventListener("gitilla-cloud", show);
+    return () => window.removeEventListener("gitilla-cloud", show);
+  }, []);
   const [cloud, browser] = useState(false),
     [project, source] = useState<Project>();
   const [create, start] = useState<"init" | "clone">();
@@ -1304,7 +1310,11 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  <I18nProvider initialLanguage={load("gitilla.language") === "it" ? "it" : "en"}>
+  <I18nProvider
+    initialLanguage={
+      load("gitilla.language") === "it" ? "it" : load("gitilla.language") === "en" ? "en" : "zh"
+    }
+  >
     <Toasts />
     <App />
   </I18nProvider>,
