@@ -20,6 +20,11 @@ unsafe extern "C" {
         push: i32,
         job: *const c_char,
         depth: i32,
+        key: *const c_char,
+        pin: *const u8,
+        observed: *mut u8,
+        recursive: i32,
+        origin_len: usize,
     ) -> i32;
 }
 pub(super) fn read(p: &Path, args: &[&str]) -> Result<String> {
@@ -43,7 +48,37 @@ pub(super) fn head(p: &Path) -> Result<String> {
     let out = git(p, &["symbolic-ref", "-q", "--short", "HEAD"])?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().into())
 }
+fn ssh_origin(url: &str) -> Option<usize> {
+    let scheme = url.starts_with("ssh://");
+    let (authority, path) = url
+        .strip_prefix("ssh://")
+        .unwrap_or(url)
+        .split_once(if scheme { '/' } else { ':' })?;
+    let (user, server) = authority.split_once('@')?;
+    let host = if let Some((h, port)) = server.split_once(':') {
+        if port.parse::<u16>().ok()? == 0 {
+            return None;
+        }
+        h
+    } else {
+        server
+    };
+    if !name(user)
+        || !name(host)
+        || path.is_empty()
+        || path.starts_with('-')
+        || !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_.-~+".contains(&b))
+    {
+        return None;
+    }
+    Some(url.len() - path.len())
+}
 fn endpoint(url: &str) -> bool {
+    if ssh_origin(url).is_some() {
+        return true;
+    }
     if url.chars().any(|c| c.is_control() || c.is_whitespace())
         || url.contains(['@', '?', '#', '\\'])
     {
@@ -187,9 +222,26 @@ fn do_network(
     job: Option<&Path>,
 ) -> Result<()> {
     if !endpoint(url) || r.url != url {
-        return Err("请确认远程地址。仅支持不含密码的 HTTPS 地址".into());
+        return Err("请确认远程地址。支持 SSH 或不含密码的 HTTPS 地址".into());
     }
-    if !r.proxy.is_empty() {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+    let ssh = ssh_origin(url);
+    let origin_len = ssh.unwrap_or_else(|| url[8..].find('/').unwrap_or(0) + 9);
+    let key = CString::new(r.ssh_key.as_str()).map_err(|_| "无效密钥")?;
+    let mut observed = [0u8; 32];
+    let pin = if ssh.is_some() && !r.fingerprint.is_empty() {
+        let value = r.fingerprint.trim().trim_start_matches("SHA256:");
+        let bytes = STANDARD_NO_PAD
+            .decode(value)
+            .map_err(|_| "无效 SHA256 指纹")?;
+        if bytes.len() != 32 {
+            return Err("无效 SHA256 指纹".into());
+        }
+        Some(bytes)
+    } else {
+        None
+    };
+    if ssh.is_none() && !r.proxy.is_empty() {
         let valid = r
             .proxy
             .strip_prefix("http://")
@@ -260,10 +312,25 @@ fn do_network(
             push as i32,
             job.as_ptr(),
             r.depth,
+            if ssh.is_some() {
+                key.as_ptr()
+            } else {
+                std::ptr::null()
+            },
+            pin.as_ref().map_or(std::ptr::null(), |x| x.as_ptr()),
+            observed.as_mut_ptr(),
+            r.recursive as i32,
+            origin_len,
         )
     };
     match rc {
         0 => Ok(()),
+        -105 => Err(format!(
+            "SSH 服务器指纹未确认或不匹配。请向管理员核实后填写 SHA256:{}",
+            STANDARD_NO_PAD.encode(observed)
+        )),
+        -106 => Err("主仓库已克隆，子模块未全部检出。请检查同源地址、权限与递归限制。".into()),
+        -101 if ssh.is_some() => Err("SSH 密钥认证失败，请检查用户名、私钥格式与口令".into()),
         -104 => Err("克隆已取消".into()),
         -101 => Err("远端需要认证或认证失败，请填写用户名与访问令牌".into()),
         -102 => Err("远端拒绝推送，请先抓取并检查分支保护和提交历史".into()),
@@ -343,7 +410,7 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
     let exists = read(p, &["remote"])?.lines().any(|v| v == n);
     if op == "remote_add" {
         if exists || !endpoint(&r.url) {
-            return Err("请使用未占用的远程名称及不含账号密码的 HTTPS 地址".into());
+            return Err("请使用未占用的远程名称及SSH 或无密码 HTTPS 地址".into());
         }
         read(p, &["remote", "add", n, &r.url])?;
         return Ok(json!(true));
@@ -357,7 +424,7 @@ pub(super) fn run(p: &Path, r: &Request) -> Result<Value> {
     }
     if op == "remote_edit" {
         if !endpoint(&r.url) {
-            return Err("请使用不含账号密码的 HTTPS 地址".into());
+            return Err("请使用SSH 或无密码 HTTPS 地址".into());
         }
         read(p, &["remote", "set-url", n, &r.url])?;
         return Ok(json!(true));

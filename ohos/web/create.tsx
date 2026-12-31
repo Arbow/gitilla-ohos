@@ -10,6 +10,15 @@ function get(key: string) {
   }
 }
 export function useCredentials(url: string) {
+  const ssh = url.startsWith("ssh://") || /^[^/:@]+@[^/:@]+:/.test(url);
+  const host = ssh
+    ? url
+        .replace(/^ssh:\/\//, "")
+        .split("@")
+        .pop()
+        ?.split(url.startsWith("ssh://") ? "/" : ":")[0]
+    : "";
+  const pinName = "sshHost:" + host;
   const [username, login] = useState(() => get("httpsUser"));
   const [saved, set] = useState(false),
     [remember, save] = useState(false),
@@ -44,7 +53,26 @@ export function useCredentials(url: string) {
       warn("未能移除凭据");
     }
   };
-  const fields = (
+  const pin = useRef<HTMLInputElement>(null);
+  const fields = ssh ? (
+    <>
+      <label>
+        SSH 服务器指纹 · {host}
+        <input
+          key={pinName}
+          ref={pin}
+          autoComplete="off"
+          defaultValue={get(pinName)}
+          placeholder="SHA256:…"
+        />
+      </label>
+      <small>首次留空可获取指纹。请通过可信渠道核对后填写，再次执行时选择私钥。仅保存服务器指纹。</small>
+      <label>
+        私钥口令（可选）
+        <input key={url} type="password" autoComplete="new-password" ref={token} />
+      </label>
+    </>
+  ) : (
     <>
       <label>
         HTTPS 用户名（可选）
@@ -75,6 +103,14 @@ export function useCredentials(url: string) {
   function consume() {
     const value = token.current?.value || "";
     if (token.current) token.current.value = "";
+    if (ssh) {
+      const fingerprint = pin.current?.value.trim() || "";
+      try {
+        if (fingerprint) localStorage.setItem(pinName, fingerprint);
+        else localStorage.removeItem(pinName);
+      } catch {}
+      return { token: value, fingerprint };
+    }
     return {
       token: value,
       username,
@@ -106,6 +142,7 @@ export function Create({
     [error, warn] = useState(""),
     [percent, progress] = useState(0),
     [stopping, stop] = useState(false);
+  const [recursive, recurse] = useState(false);
   const auth = useCredentials(url.trim());
   const clone = initial === "clone";
   const folder = clone
@@ -139,6 +176,7 @@ export function Create({
         folder: name.trim() || folder,
         branch: branch.trim() || (clone ? "" : "main"),
         depth: Number(depth),
+        recursive,
         ...(clone ? { url: url.trim(), ...auth.consume() } : {}),
       });
       created(path);
@@ -173,9 +211,9 @@ export function Create({
           <p>{parent}</p>
           {clone && (
             <label>
-              HTTPS 仓库地址
+              HTTPS 或 SSH 仓库地址
               <input
-                type="url"
+                type="text"
                 autoFocus
                 required
                 value={url}
@@ -215,6 +253,10 @@ export function Create({
                   placeholder="完整历史"
                   onChange={(e) => limit(e.target.value)}
                 />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={recursive} onChange={(e) => recurse(e.target.checked)} />
+                递归克隆同源子模块
               </label>
               {auth.fields}
             </>

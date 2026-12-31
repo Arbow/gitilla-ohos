@@ -10,6 +10,7 @@ interface Workspace { paths: string[]; saved: boolean; parent: string }
 interface Action {
   id?: number; cols?: number; rows?: number; data?: string;
   op: string; path?: string; username?: string; url?: string; token?: string;
+  sshKey?: string; fingerprint?: string;
   useSaved?: boolean; saveToken?: boolean; folder?: string
 }
 interface Reply { data?: string; error?: string; warning?: string }
@@ -138,9 +139,25 @@ class Host {
     const sync = ['fetch','pull','push','clone','tag_push','tag_remote_delete','remote_branch_delete'].indexOf(action.op) !== -1;
     const job = create ? this.context.filesDir + '/git-job-' + Date.now().toString() : '';
     if (create) { fs.mkdirSync(job); this.job = job; }
-    const save = sync && !!action.token && !!action.saveToken;
+    const ssh = sync && (url.startsWith('ssh://') || /^[^/:@]+@[^/:@]+:/.test(url));
+    action.sshKey = '';
+    const save = sync && !ssh && !!action.token && !!action.saveToken;
     try {
-      if (sync && action.useSaved && !action.token) {
+      if (ssh && action.fingerprint) {
+        try {
+          const dialog = new picker.DocumentViewPicker(this.context);
+          const files = await dialog.select({ maxSelectNumber: 1, selectMode: picker.DocumentSelectMode.FILE });
+          if (!files[0]) { return '{"error":"已取消选择 SSH 私钥"}'; }
+          const keyFile = new fileUri.FileUri(files[0]).path;
+          const stat = fs.lstatSync(keyFile);
+          if (!stat.isFile() || stat.size > 65536) { return '{"error":"请选择小于 64 KiB 的私钥文件"}'; }
+          action.sshKey = fs.readTextSync(keyFile, { length: 65536 });
+          if (!action.sshKey.startsWith('-----BEGIN ') || !action.sshKey.includes('PRIVATE KEY-----')) {
+            return '{"error":"请选择 OpenSSH 或 PEM 私钥文件"}';
+          }
+        } catch { return '{"error":"无法读取 SSH 私钥，操作已取消"}'; }
+      }
+      if (sync && !ssh && action.useSaved && !action.token) {
         try { action.token = await Credentials.read(url,user,false); }
         catch { return '{"error":"系统凭据读取失败，请解锁或手动输入令牌"}'; }
         if (!action.token) { return '{"error":"未找到对应凭据，请重新输入令牌"}'; }
@@ -164,6 +181,7 @@ class Host {
       return JSON.stringify(result);
     } finally {
       action.token = '';
+      action.sshKey = '';
       if (create) {
         this.job = '';
         try { fs.rmdirSync(job); } catch {}

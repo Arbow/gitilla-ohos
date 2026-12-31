@@ -325,7 +325,7 @@ export function Sync({
                 </>
               ) : (
                 <>
-                  <p>{endpoint || "需要不含账号密码的 HTTPS 地址"}</p>
+                  <p>{endpoint || "需要 SSH 或无密码 HTTPS 地址"}</p>
                   {mode !== "fetch" && (
                     <label>
                       远程分支
